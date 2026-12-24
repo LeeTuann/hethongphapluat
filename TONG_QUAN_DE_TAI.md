@@ -1,19 +1,6 @@
 # TỔNG QUAN ĐỀ TÀI: HỆ THỐNG WEB TRA CỨU, PHÂN TÍCH TÌNH HUỐNG & HỎI ĐÁP PHÁP LUẬT VIỆT NAM ỨNG DỤNG HYBRID RAG
 
-> **Phiên bản:** Tài liệu tổng quan định hướng cho nhóm thực hiện (định hướng chuyên sâu mảng **Pháp luật Việt Nam**)  
-> **Quy mô:** 3 thành viên | **Thời gian:** 4 tuần | **Phần cứng chính:** Laptop AMD Ryzen 9 6900HX
-
----
-
-## 1. Thông tin chung & Tên đề tài gợi ý
-
-### Tên đề tài chuẩn học thuật
-* **Bản tổng quát cho mảng Pháp luật (khuyên dùng):**  
-  *"Nghiên cứu và xây dựng hệ thống Web tra cứu, phân tích tình huống và hỏi đáp văn bản pháp luật Việt Nam ứng dụng Hybrid RAG kết hợp Corrective RAG"*
-* **Bản gắn trực tiếp 1 lĩnh vực cụ thể (ví dụ Giao thông hoặc Lao động):**  
-  *"Nghiên cứu và xây dựng hệ thống Web tra cứu, phân tích tình huống pháp luật [Giao thông đường bộ / Lao động] ứng dụng Hybrid RAG tối ưu hóa truy xuất và giảm thiểu ảo giác"*
-
-### Lý do chọn đề tài
+## 1. Lý do chọn đề tài
 Đề tài tránh được nhược điểm của các đồ án "gọi API chatbot đơn giản", vì tập trung giải quyết các bài toán cốt lõi của Legal AI trong thực tiễn: **độ chính xác truy xuất điều luật, phân tích tình huống nhiều hành vi pháp lý, trích dẫn kiểm chứng được về nguồn chính thống (`vbpl.vn`), kiểm soát ảo giác (hallucination) và lọc trạng thái hiệu lực văn bản**.
 
 ---
