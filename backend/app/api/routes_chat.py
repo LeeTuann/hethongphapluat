@@ -1,0 +1,19 @@
+from fastapi import APIRouter, Request
+
+from app.schemas import ChatRequest, ChatResponse, CompareRequest, CompareResponse
+
+router = APIRouter(tags=["Chat & Compare"])
+
+
+@router.post("/chat", response_model=ChatResponse)
+async def chat(payload: ChatRequest, request: Request) -> ChatResponse:
+    return await request.app.state.pipeline.answer(payload)
+
+
+@router.post("/compare", response_model=CompareResponse)
+async def compare(payload: CompareRequest, request: Request) -> CompareResponse:
+    return await request.app.state.pipeline.compare(
+        query=payload.query,
+        only_effective=payload.only_effective,
+        top_k=payload.top_k,
+    )

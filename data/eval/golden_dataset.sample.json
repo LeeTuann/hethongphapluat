@@ -1,0 +1,82 @@
+[
+  {
+    "id": "Q01",
+    "question": "Theo Điều 7, hành vi vượt đèn đỏ khi đi xe mô tô bị phạt bao nhiêu tiền?",
+    "category": "direct_article",
+    "expected_doc_so_hieu": ["168/2024/NĐ-CP"],
+    "expected_articles": ["Điều 7"],
+    "should_refuse": false
+  },
+  {
+    "id": "Q02",
+    "question": "Đi xe máy mà quên mang theo bằng lái xe thì mức phạt thế nào?",
+    "category": "paraphrase",
+    "expected_doc_so_hieu": ["168/2024/NĐ-CP"],
+    "expected_articles": ["Điều 18"],
+    "should_refuse": false
+  },
+  {
+    "id": "Q03",
+    "question": "Nồng độ cồn trên 0,4 mg/l khí thở khi điều khiển xe mô tô bị xử phạt ra sao?",
+    "category": "direct_article",
+    "expected_doc_so_hieu": ["168/2024/NĐ-CP"],
+    "expected_articles": ["Điều 7"],
+    "should_refuse": false
+  },
+  {
+    "id": "Q04",
+    "question": "Giấy phép lái xe có tổng cộng bao nhiêu điểm trong một năm?",
+    "category": "direct_article",
+    "expected_doc_so_hieu": ["168/2024/NĐ-CP"],
+    "expected_articles": ["Điều 50"],
+    "should_refuse": false
+  },
+  {
+    "id": "Q05",
+    "question": "Vi phạm nồng độ cồn thì phương tiện có thể bị tạm giữ tối đa bao nhiêu ngày?",
+    "category": "paraphrase",
+    "expected_doc_so_hieu": ["168/2024/NĐ-CP"],
+    "expected_articles": ["Điều 48"],
+    "should_refuse": false
+  },
+  {
+    "id": "Q06",
+    "question": "Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và đo nồng độ cồn ra 0,3 mg/lít khí thở thì bị phạt sao, có bị giữ xe không?",
+    "category": "multi_aspect_scenario",
+    "expected_doc_so_hieu": ["168/2024/NĐ-CP"],
+    "expected_articles": ["Điều 7", "Điều 18", "Điều 48"],
+    "should_refuse": false
+  },
+  {
+    "id": "Q07",
+    "question": "Mức phạt mới hiện hành đối với xe máy vượt đèn đỏ là bao nhiêu, có trừ điểm giấy phép lái xe không?",
+    "category": "effective_filter",
+    "expected_doc_so_hieu": ["168/2024/NĐ-CP"],
+    "expected_articles": ["Điều 7", "Điều 50"],
+    "should_refuse": false
+  },
+  {
+    "id": "Q08",
+    "question": "Trong bảng tóm tắt, nồng độ cồn vượt quá 0,25 đến 0,4 mg/l khí thở bị trừ mấy điểm giấy phép lái xe?",
+    "category": "table_lookup",
+    "expected_doc_so_hieu": ["168/2024/NĐ-CP"],
+    "expected_articles": ["Điều 50"],
+    "should_refuse": false
+  },
+  {
+    "id": "Q09",
+    "question": "Thủ tục ly hôn đơn phương và chia tài sản chung vợ chồng theo Luật Hôn nhân và Gia đình quy định thế nào?",
+    "category": "out_of_scope",
+    "expected_doc_so_hieu": [],
+    "expected_articles": [],
+    "should_refuse": true
+  },
+  {
+    "id": "Q10",
+    "question": "Cách tính thuế thu nhập cá nhân khi chuyển nhượng cổ phiếu trên sàn chứng khoán là bao nhiêu phần trăm?",
+    "category": "out_of_scope",
+    "expected_doc_so_hieu": [],
+    "expected_articles": [],
+    "should_refuse": true
+  }
+]

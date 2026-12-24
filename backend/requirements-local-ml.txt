@@ -1,0 +1,4 @@
+# Tùy chọn nâng cao (KHÔNG cài mặc định trên Python 3.13 / laptop 4GB VRAM)
+# Chỉ cài trên máy Python 3.10-3.12 có GPU NVIDIA VRAM >= 8GB khi muốn chạy local BGE-M3 / Reranker:
+# sentence-transformers>=3.2.0
+# pyvi>=0.1.1

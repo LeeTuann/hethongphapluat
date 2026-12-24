@@ -1,0 +1,96 @@
+export type TrangThaiHieuLuc = 'con_hieu_luc' | 'het_hieu_luc' | 'sua_doi';
+export type SearchMode = 'hybrid' | 'naive';
+
+export interface HealthInfo {
+  status: string;
+  vector_backend: string;
+  embedding_provider: string;
+  reranker_provider: string;
+  llm_provider: string;
+  document_count: number;
+  structure_chunk_count: number;
+  fixed_chunk_count: number;
+}
+
+export interface DocumentInfo {
+  doc_id: string;
+  so_hieu: string;
+  ten_van_ban: string;
+  loai_van_ban: string;
+  linh_vuc: string;
+  ngay_ban_hanh: string;
+  ngay_hieu_luc: string;
+  trang_thai: TrangThaiHieuLuc;
+  van_ban_thay_the: string;
+  source_url: string;
+  filename: string;
+  structure_chunk_count: number;
+  fixed_chunk_count: number;
+  created_at: string;
+}
+
+export interface ChunkItem {
+  chunk_id: string;
+  doc_id: string;
+  strategy: 'structure' | 'fixed';
+  so_hieu: string;
+  ten_van_ban: string;
+  chuong: string;
+  dieu: string;
+  khoan: string;
+  trang_thai: TrangThaiHieuLuc;
+  source_url: string;
+  is_table: boolean;
+  chunk_index: number;
+  content: string;
+}
+
+export interface RetrievedChunkScore {
+  chunk_id: string;
+  doc_id: string;
+  so_hieu: string;
+  ten_van_ban: string;
+  dieu: string;
+  khoan: string;
+  trang_thai: string;
+  source_url: string;
+  is_table: boolean;
+  content: string;
+  bm25_score: number;
+  vector_score: number;
+  rrf_score: number;
+  rerank_score: number;
+}
+
+export interface Citation {
+  index: number;
+  chunk_id: string;
+  so_hieu: string;
+  ten_van_ban: string;
+  dieu: string;
+  khoan: string;
+  trang_thai: string;
+  source_url: string;
+  excerpt: string;
+  score: number;
+}
+
+export interface ChatResponse {
+  answer: string;
+  mode: SearchMode;
+  refused: boolean;
+  used_crag: boolean;
+  is_scenario: boolean;
+  sub_queries: string[];
+  citations: Citation[];
+  retrieved_chunks: RetrievedChunkScore[];
+  latency_ms: number;
+  llm_provider: string;
+  disclaimer: string;
+}
+
+export interface CompareResponse {
+  query: string;
+  naive: ChatResponse;
+  hybrid: ChatResponse;
+}

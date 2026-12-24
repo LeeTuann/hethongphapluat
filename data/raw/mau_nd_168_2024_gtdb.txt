@@ -1,0 +1,37 @@
+[GHI CHÚ DỮ LIỆU MẪU]: Đây là trích đoạn mô phỏng cấu trúc văn bản pháp luật Việt Nam (Chương -> Điều -> Khoản -> Điểm + bảng tóm tắt) phục vụ kiểm thử kỹ thuật cho pipeline Hybrid RAG. Khi triển khai chính thức hoặc chạy báo cáo thực nghiệm, nhóm cần tải văn bản toàn văn chính thống từ https://vbpl.vn hoặc https://vanban.chinhphu.vn.
+
+Chương I
+QUY ĐỊNH CHUNG
+
+Điều 1. Phạm vi điều chỉnh và đối tượng áp dụng
+1. Văn bản mẫu này minh họa quy định xử phạt vi phạm hành chính về trật tự, an toàn giao thông trong lĩnh vực giao thông đường bộ, cơ chế trừ điểm và phục hồi điểm giấy phép lái xe đối với cá nhân, tổ chức tham gia giao thông đường bộ.
+2. Mức phạt tiền, điểm trừ giấy phép lái xe và biện pháp tạm giữ phương tiện được áp dụng căn cứ theo hành vi vi phạm cụ thể và trạng thái còn hiệu lực của văn bản.
+
+Chương II
+HÀNH VI VI PHẠM, HÌNH THỨC, MỨC XỬ PHẠT VÀ TRỪ ĐIỂM GIẤY PHÉP LÁI XE
+
+Điều 7. Xử phạt người điều khiển xe mô tô, xe gắn máy vi phạm quy tắc giao thông đường bộ
+1. Hành vi không chấp hành hiệu lệnh của đèn tín hiệu giao thông (thường gọi là vượt đèn đỏ): phạt tiền từ 4.000.000 đồng đến 6.000.000 đồng đối với người điều khiển xe mô tô, xe gắn máy; trường hợp gây tai nạn giao thông bị phạt tiền ở mức cao hơn theo quy định riêng.
+2. Hành vi điều khiển xe mô tô trên đường mà trong máu hoặc hơi thở có nồng độ cồn vượt quá 0,25 miligam đến 0,4 miligam/1 lít khí thở: phạt tiền từ 6.000.000 đồng đến 8.000.000 đồng và áp dụng hình thức trừ điểm giấy phép lái xe.
+3. Hành vi điều khiển xe mô tô mà trong máu hoặc hơi thở có nồng độ cồn vượt quá 0,4 miligam/1 lít khí thở: phạt tiền từ 8.000.000 đồng đến 10.000.000 đồng và bị tước quyền sử dụng giấy phép lái xe từ 22 tháng đến 24 tháng.
+4. Hành vi điều khiển xe mô tô mà trong máu hoặc hơi thở có nồng độ cồn chưa vượt quá 0,25 miligam/1 lít khí thở: phạt tiền từ 2.000.000 đồng đến 3.000.000 đồng và trừ điểm giấy phép lái xe.
+
+Điều 18. Xử phạt người điều khiển xe cơ giới vi phạm quy định về giấy phép lái xe và giấy tờ
+1. Hành vi người điều khiển xe mô tô không mang theo giấy phép lái xe (quên mang bằng lái): phạt tiền từ 200.000 đồng đến 300.000 đồng (người điều khiển xe có thể xuất trình thông tin giấy phép lái xe đã được tích hợp trên ứng dụng định danh điện tử nếu đủ điều kiện kiểm tra).
+2. Hành vi người điều khiển xe mô tô không có giấy phép lái xe hoặc sử dụng giấy phép lái xe đã bị trừ hết điểm: phạt tiền theo khung cao hơn và bị áp dụng biện pháp ngăn chặn tạm giữ phương tiện theo quy định.
+
+Điều 48. Tạm giữ phương tiện, giấy tờ có liên quan đến người điều khiển và phương tiện vi phạm
+1. Để ngăn chặn ngay vi phạm hành chính, người có thẩm quyền xử phạt được phép tạm giữ phương tiện tối đa 07 ngày làm việc (trường hợp phức tạp có thể kéo dài hơn theo luật xử lý vi phạm hành chính) đối với các hành vi vi phạm nồng độ cồn hoặc không có giấy phép lái xe.
+2. Đối với hành vi điều khiển xe mô tô trong hơi thở có nồng độ cồn vượt quá 0,25 miligam đến 0,4 miligam/1 lít khí thở, lực lượng chức năng thực hiện lập biên bản vi phạm hành chính và tạm giữ phương tiện để bảo đảm thi hành quyết định xử phạt.
+
+Điều 50. Nguyên tắc trừ điểm và phục hồi điểm giấy phép lái xe
+1. Giấy phép lái xe có tổng cộng 12 điểm trong một năm. Tùy theo tính chất, mức độ của hành vi vi phạm giao thông, người điều khiển phương tiện bị trừ điểm tương ứng.
+2. Bảng tóm tắt tham chiếu nhanh một số mức phạt và trừ điểm giấy phép lái xe (minh họa dữ liệu bảng biểu cho pipeline Hybrid RAG):
+
+| Hành vi vi phạm (xe mô tô) | Khung phạt tiền (VNĐ) | Trừ điểm / Tước GPLX | Tạm giữ xe |
+| --- | --- | --- | --- |
+| Không chấp hành đèn tín hiệu (vượt đèn đỏ) | 4.000.000 - 6.000.000 | Trừ 4 điểm GPLX | Không (trừ trường hợp khác) |
+| Nồng độ cồn <= 0,25 mg/l khí thở | 2.000.000 - 3.000.000 | Trừ 4 điểm GPLX | Có |
+| Nồng độ cồn > 0,25 đến 0,4 mg/l khí thở | 6.000.000 - 8.000.000 | Trừ 10 điểm GPLX | Có |
+| Nồng độ cồn > 0,4 mg/l khí thở | 8.000.000 - 10.000.000 | Tước GPLX 22 - 24 tháng | Có |
+| Không mang theo giấy phép lái xe | 200.000 - 300.000 | Không trừ điểm | Không (nếu xuất trình hợp lệ) |

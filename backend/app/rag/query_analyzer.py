@@ -1,0 +1,137 @@
+import json
+import logging
+import re
+
+from app.config import Settings
+from app.rag.tokenizer import normalize_text
+
+logger = logging.getLogger(__name__)
+
+# Ánh xạ thuật ngữ đời thường sang thuật ngữ pháp lý Việt Nam (phục vụ offline & query expansion)
+COLLOQUIAL_TO_LEGAL: list[tuple[str, str]] = [
+    ("vượt đèn đỏ", "không chấp hành hiệu lệnh của đèn tín hiệu giao thông"),
+    ("quên bằng lái", "không mang theo giấy phép lái xe"),
+    ("quên mang bằng lái", "không mang theo giấy phép lái xe"),
+    ("không có bằng lái", "không có giấy phép lái xe"),
+    ("bằng lái", "giấy phép lái xe"),
+    ("giữ xe", "tạm giữ phương tiện vi phạm hành chính"),
+    ("xe máy", "xe mô tô xe gắn máy"),
+    ("uống rượu lái xe", "trong máu hoặc hơi thở có nồng độ cồn"),
+    ("uống bia lái xe", "trong máu hoặc hơi thở có nồng độ cồn"),
+    ("nồng độ cồn", "trong máu hoặc hơi thở có nồng độ cồn"),
+    ("trừ điểm", "trừ điểm và phục hồi điểm giấy phép lái xe"),
+    ("đuổi việc", "đơn phương chấm dứt hợp đồng lao động"),
+    ("sa thải", "xử lý kỷ luật lao động sa thải"),
+    ("tăng ca", "làm thêm giờ tiền lương làm thêm giờ"),
+]
+
+MULTI_CLAUSE_MARKERS: tuple[str, ...] = (
+    " và ",
+    " đồng thời ",
+    " ngoài ra ",
+    " vừa ",
+    " bên cạnh đó ",
+    " có bị ",
+    " thì bị ",
+    ",",
+    ";",
+)
+
+
+def expand_legal_terms(text: str) -> str:
+    norm = normalize_text(text)
+    additions: list[str] = []
+    for colloquial, legal in COLLOQUIAL_TO_LEGAL:
+        if colloquial in norm and legal not in norm:
+            additions.append(legal)
+    if not additions:
+        return text.strip()
+    return f"{text.strip()} ({'; '.join(additions)})"
+
+
+class QueryAnalyzer:
+    """
+    Query Router + Query Decomposition cho câu hỏi tình huống pháp lý phức tạp.
+    - Câu hỏi ngắn, 1 ý -> đi thẳng vào Hybrid Search.
+    - Tình huống dài/đa hành vi -> tách thành các truy vấn con đã chuẩn hóa thuật ngữ luật.
+    """
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self._client = None
+        if settings.llm_provider == "gemini" and settings.gemini_api_key:
+            try:
+                from google import genai
+
+                self._client = genai.Client(api_key=settings.gemini_api_key)
+            except Exception as exc:
+                logger.warning("Không khởi tạo được Gemini client cho QueryAnalyzer: %s", exc)
+
+    def is_scenario_query(self, query: str) -> bool:
+        norm = f" {normalize_text(query)} "
+        hit_count = sum(1 for col, _ in COLLOQUIAL_TO_LEGAL if col in norm)
+        marker_count = sum(1 for m in MULTI_CLAUSE_MARKERS if m in norm)
+        return len(norm) >= 85 or hit_count >= 2 or marker_count >= 2
+
+    def _heuristic_decompose(self, query: str) -> list[str]:
+        parts = re.split(r"[,;?]|\bvà\b|\bđồng thời\b|\bngoài ra\b", query, flags=re.IGNORECASE)
+        sub_queries: list[str] = []
+
+        for raw in parts:
+            cleaned = raw.strip(" .?!-")
+            if len(cleaned) < 8:
+                continue
+            # Bổ sung truy vấn theo từng cụm hành vi pháp lý phát hiện được
+            norm = normalize_text(cleaned)
+            matched = [legal for col, legal in COLLOQUIAL_TO_LEGAL if col in norm]
+            if matched:
+                for legal in matched:
+                    candidate = f"{cleaned} {legal}".strip()
+                    if candidate not in sub_queries:
+                        sub_queries.append(candidate)
+            else:
+                sub_queries.append(expand_legal_terms(cleaned))
+
+        # Kiểm tra nếu câu hỏi có các hành vi bị gộp chung trong 1 mệnh đề
+        full_norm = normalize_text(query)
+        for col, legal in COLLOQUIAL_TO_LEGAL:
+            if col in full_norm:
+                mapped = f"{col} {legal}"
+                if not any(legal in sq.lower() for sq in sub_queries):
+                    sub_queries.append(mapped)
+
+        if not sub_queries:
+            return [expand_legal_terms(query)]
+        return sub_queries[:5]
+
+    def analyze(self, query: str) -> tuple[bool, list[str]]:
+        if not self.is_scenario_query(query):
+            return False, [expand_legal_terms(query)]
+
+        if self._client is not None:
+            try:
+                from google.genai import types
+
+                prompt = (
+                    "Bạn là chuyên gia phân tích tình huống pháp luật Việt Nam.\n"
+                    "Hãy tách tình huống sau thành 2-5 truy vấn con ngắn gọn, mỗi truy vấn tương ứng "
+                    "một hành vi/vấn đề pháp lý và sử dụng thuật ngữ chuẩn trong văn bản luật Việt Nam.\n"
+                    "Chỉ trả về JSON array các chuỗi, không thêm giải thích.\n\n"
+                    f"Tình huống: {query}"
+                )
+                resp = self._client.models.generate_content(
+                    model=self.settings.gemini_model,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(temperature=0.0),
+                )
+                text = (resp.text or "").strip()
+                text = re.sub(r"^```(?:json)?|```$", "", text, flags=re.MULTILINE).strip()
+                parsed = json.loads(text)
+                if isinstance(parsed, list):
+                    cleaned = [str(x).strip() for x in parsed if str(x).strip()]
+                    if cleaned:
+                        return True, cleaned[:5]
+            except Exception as exc:
+                logger.warning("Gemini decompose lỗi (%s), chuyển sang heuristic.", exc)
+
+        return True, self._heuristic_decompose(query)
