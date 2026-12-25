@@ -3,7 +3,7 @@
 > **Đề tài:** Xây dựng hệ thống Web tra cứu, phân tích tình huống và hỏi đáp văn bản pháp luật Việt Nam ứng dụng Hybrid RAG  
 > **Định hướng:** `Website + AI (NLP / Hybrid RAG)`  
 > **Quy mô:** Nhóm 3 thành viên | **Thời gian:** 4 tuần | **Phần cứng chính:** Laptop AMD Ryzen 9 6900HX + RTX 3050 Ti 4GB  
-> **Tài liệu liên quan:** [README.md](README.md) · [TONG_QUAN_DE_TAI.md](TONG_QUAN_DE_TAI.md)
+> **Tài liệu liên quan:** [README.md](README.md) · [MODULES.md](MODULES.md) · [TONG_QUAN_DE_TAI.md](TONG_QUAN_DE_TAI.md)
 
 ---
 
