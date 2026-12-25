@@ -1,4 +1,3 @@
-import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -9,7 +8,13 @@ from app.schemas import ChunkItem, DocumentCreateMeta, DocumentInfo, TrangThaiHi
 
 
 class MetadataStore:
-    """Lưu trữ văn bản pháp luật, chunks và lịch sử truy vấn bằng SQLite."""
+    """
+    Lưu trữ văn bản pháp luật, chunks và lịch sử truy vấn bằng SQLite đạt chuẩn 3NF:
+    - documents: khóa tự nhiên UNIQUE (so_hieu) + FK tự tham chiếu replaced_by_doc_id.
+    - chunks: loại bỏ hoàn toàn các cột lặp từ documents (so_hieu, ten_van_ban, trang_thai, source_url);
+              truy xuất thông qua INNER JOIN documents.
+    - chat_logs & chat_log_sub_queries: tách danh sách truy vấn con khỏi JSON để đạt chuẩn 1NF.
+    """
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = Path(db_path)
@@ -30,73 +35,111 @@ class MetadataStore:
         finally:
             conn.close()
 
+    def _table_columns(self, conn: sqlite3.Connection, table_name: str) -> set[str]:
+        rows = conn.execute(f"PRAGMA table_info({table_name})").fetchall()
+        return {str(r["name"]) for r in rows}
+
     def _init_schema(self) -> None:
         with self._connect() as conn:
+            # Nếu file SQLite cục bộ còn schema MVP cũ (chưa chuẩn hóa 3NF), tạo lại sạch
+            chunk_cols = self._table_columns(conn, "chunks")
+            chat_cols = self._table_columns(conn, "chat_logs")
+            if ("trang_thai" in chunk_cols) or ("sub_queries_json" in chat_cols):
+                conn.executescript(
+                    """
+                    PRAGMA foreign_keys = OFF;
+                    DROP TABLE IF EXISTS chat_log_sub_queries;
+                    DROP TABLE IF EXISTS chat_logs;
+                    DROP TABLE IF EXISTS chunks;
+                    DROP TABLE IF EXISTS documents;
+                    PRAGMA foreign_keys = ON;
+                    """
+                )
+
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS documents (
                     doc_id TEXT PRIMARY KEY,
-                    so_hieu TEXT NOT NULL,
+                    replaced_by_doc_id TEXT NULL,
+                    so_hieu TEXT NOT NULL UNIQUE,
                     ten_van_ban TEXT NOT NULL,
                     loai_van_ban TEXT NOT NULL DEFAULT 'Nghị định',
                     linh_vuc TEXT NOT NULL DEFAULT 'giao_thong',
                     ngay_ban_hanh TEXT NOT NULL DEFAULT '',
                     ngay_hieu_luc TEXT NOT NULL DEFAULT '',
                     trang_thai TEXT NOT NULL DEFAULT 'con_hieu_luc',
-                    van_ban_thay_the TEXT NOT NULL DEFAULT '',
                     source_url TEXT NOT NULL DEFAULT '',
                     filename TEXT NOT NULL DEFAULT '',
-                    created_at TEXT NOT NULL
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (replaced_by_doc_id) REFERENCES documents (doc_id) ON DELETE SET NULL
                 );
 
                 CREATE TABLE IF NOT EXISTS chunks (
                     chunk_id TEXT PRIMARY KEY,
                     doc_id TEXT NOT NULL,
                     strategy TEXT NOT NULL,
-                    so_hieu TEXT NOT NULL,
-                    ten_van_ban TEXT NOT NULL,
                     chuong TEXT NOT NULL DEFAULT '',
                     dieu TEXT NOT NULL DEFAULT '',
                     khoan TEXT NOT NULL DEFAULT '',
-                    trang_thai TEXT NOT NULL DEFAULT 'con_hieu_luc',
-                    source_url TEXT NOT NULL DEFAULT '',
                     is_table INTEGER NOT NULL DEFAULT 0,
                     chunk_index INTEGER NOT NULL DEFAULT 0,
                     content TEXT NOT NULL,
+                    UNIQUE (doc_id, strategy, chunk_index),
                     FOREIGN KEY (doc_id) REFERENCES documents (doc_id) ON DELETE CASCADE
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_chunks_doc_strategy
                 ON chunks (doc_id, strategy);
 
-                CREATE INDEX IF NOT EXISTS idx_chunks_strategy_status
-                ON chunks (strategy, trang_thai);
+                CREATE INDEX IF NOT EXISTS idx_documents_trang_thai
+                ON documents (trang_thai);
 
                 CREATE TABLE IF NOT EXISTS chat_logs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    log_id INTEGER PRIMARY KEY AUTOINCREMENT,
                     query TEXT NOT NULL,
                     mode TEXT NOT NULL,
                     refused INTEGER NOT NULL DEFAULT 0,
                     used_crag INTEGER NOT NULL DEFAULT 0,
-                    sub_queries_json TEXT NOT NULL DEFAULT '[]',
                     answer TEXT NOT NULL,
                     latency_ms REAL NOT NULL DEFAULT 0.0,
                     created_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS chat_log_sub_queries (
+                    sub_query_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    log_id INTEGER NOT NULL,
+                    seq_order INTEGER NOT NULL,
+                    sub_query TEXT NOT NULL,
+                    UNIQUE (log_id, seq_order),
+                    FOREIGN KEY (log_id) REFERENCES chat_logs (log_id) ON DELETE CASCADE
+                );
                 """
             )
+
+    def _resolve_replacement_doc_id(
+        self, conn: sqlite3.Connection, ref: str, current_doc_id: str
+    ) -> Optional[str]:
+        value = (ref or "").strip()
+        if not value:
+            return None
+        row = conn.execute(
+            "SELECT doc_id FROM documents WHERE (doc_id = ? OR so_hieu = ?) AND doc_id != ? LIMIT 1",
+            (value, value, current_doc_id),
+        ).fetchone()
+        return str(row["doc_id"]) if row else None
 
     def upsert_document(self, doc_id: str, filename: str, meta: DocumentCreateMeta) -> DocumentInfo:
         created_at = datetime.now(timezone.utc).isoformat()
         with self._connect() as conn:
+            replaced_by_id = self._resolve_replacement_doc_id(conn, meta.van_ban_thay_the, doc_id)
             conn.execute(
                 """
                 INSERT INTO documents (
-                    doc_id, so_hieu, ten_van_ban, loai_van_ban, linh_vuc,
-                    ngay_ban_hanh, ngay_hieu_luc, trang_thai, van_ban_thay_the,
-                    source_url, filename, created_at
+                    doc_id, replaced_by_doc_id, so_hieu, ten_van_ban, loai_van_ban, linh_vuc,
+                    ngay_ban_hanh, ngay_hieu_luc, trang_thai, source_url, filename, created_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(doc_id) DO UPDATE SET
+                    replaced_by_doc_id = excluded.replaced_by_doc_id,
                     so_hieu = excluded.so_hieu,
                     ten_van_ban = excluded.ten_van_ban,
                     loai_van_ban = excluded.loai_van_ban,
@@ -104,12 +147,12 @@ class MetadataStore:
                     ngay_ban_hanh = excluded.ngay_ban_hanh,
                     ngay_hieu_luc = excluded.ngay_hieu_luc,
                     trang_thai = excluded.trang_thai,
-                    van_ban_thay_the = excluded.van_ban_thay_the,
                     source_url = excluded.source_url,
                     filename = excluded.filename
                 """,
                 (
                     doc_id,
+                    replaced_by_id,
                     meta.so_hieu,
                     meta.ten_van_ban,
                     meta.loai_van_ban,
@@ -117,7 +160,6 @@ class MetadataStore:
                     meta.ngay_ban_hanh,
                     meta.ngay_hieu_luc,
                     meta.trang_thai,
-                    meta.van_ban_thay_the,
                     meta.source_url,
                     filename,
                     created_at,
@@ -133,23 +175,18 @@ class MetadataStore:
             conn.executemany(
                 """
                 INSERT INTO chunks (
-                    chunk_id, doc_id, strategy, so_hieu, ten_van_ban,
-                    chuong, dieu, khoan, trang_thai, source_url,
+                    chunk_id, doc_id, strategy, chuong, dieu, khoan,
                     is_table, chunk_index, content
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
                         c.chunk_id,
                         c.doc_id,
                         c.strategy,
-                        c.so_hieu,
-                        c.ten_van_ban,
                         c.chuong,
                         c.dieu,
                         c.khoan,
-                        c.trang_thai,
-                        c.source_url,
                         1 if c.is_table else 0,
                         c.chunk_index,
                         c.content,
@@ -168,7 +205,7 @@ class MetadataStore:
             ngay_ban_hanh=row["ngay_ban_hanh"],
             ngay_hieu_luc=row["ngay_hieu_luc"],
             trang_thai=row["trang_thai"],
-            van_ban_thay_the=row["van_ban_thay_the"],
+            van_ban_thay_the=row["van_ban_thay_the"] or "",
             source_url=row["source_url"],
             filename=row["filename"],
             created_at=row["created_at"],
@@ -185,15 +222,25 @@ class MetadataStore:
             result.setdefault(row["doc_id"], {})[row["strategy"]] = int(row["cnt"])
         return result
 
+    _DOC_SELECT_SQL = """
+        SELECT
+            d.doc_id, d.replaced_by_doc_id, d.so_hieu, d.ten_van_ban,
+            d.loai_van_ban, d.linh_vuc, d.ngay_ban_hanh, d.ngay_hieu_luc,
+            d.trang_thai, COALESCE(rep.so_hieu, '') AS van_ban_thay_the,
+            d.source_url, d.filename, d.created_at
+        FROM documents d
+        LEFT JOIN documents rep ON d.replaced_by_doc_id = rep.doc_id
+    """
+
     def list_documents(self) -> list[DocumentInfo]:
         with self._connect() as conn:
             counts_map = self._get_chunk_counts(conn)
-            rows = conn.execute("SELECT * FROM documents ORDER BY created_at DESC").fetchall()
+            rows = conn.execute(f"{self._DOC_SELECT_SQL} ORDER BY d.created_at DESC").fetchall()
             return [self._row_to_doc(r, counts_map.get(r["doc_id"], {})) for r in rows]
 
     def get_document(self, doc_id: str) -> Optional[DocumentInfo]:
         with self._connect() as conn:
-            row = conn.execute("SELECT * FROM documents WHERE doc_id = ?", (doc_id,)).fetchone()
+            row = conn.execute(f"{self._DOC_SELECT_SQL} WHERE d.doc_id = ?", (doc_id,)).fetchone()
             if not row:
                 return None
             counts_map = self._get_chunk_counts(conn)
@@ -201,7 +248,9 @@ class MetadataStore:
 
     def find_document_by_so_hieu(self, so_hieu: str) -> Optional[DocumentInfo]:
         with self._connect() as conn:
-            row = conn.execute("SELECT * FROM documents WHERE so_hieu = ?", (so_hieu,)).fetchone()
+            row = conn.execute(
+                f"{self._DOC_SELECT_SQL} WHERE d.so_hieu = ?", (so_hieu,)
+            ).fetchone()
             if not row:
                 return None
             counts_map = self._get_chunk_counts(conn)
@@ -211,16 +260,13 @@ class MetadataStore:
         self, doc_id: str, trang_thai: TrangThaiHieuLuc, van_ban_thay_the: str = ""
     ) -> Optional[DocumentInfo]:
         with self._connect() as conn:
+            replaced_by_id = self._resolve_replacement_doc_id(conn, van_ban_thay_the, doc_id)
             cur = conn.execute(
-                "UPDATE documents SET trang_thai = ?, van_ban_thay_the = ? WHERE doc_id = ?",
-                (trang_thai, van_ban_thay_the, doc_id),
+                "UPDATE documents SET trang_thai = ?, replaced_by_doc_id = ? WHERE doc_id = ?",
+                (trang_thai, replaced_by_id, doc_id),
             )
             if cur.rowcount == 0:
                 return None
-            conn.execute(
-                "UPDATE chunks SET trang_thai = ? WHERE doc_id = ?",
-                (trang_thai, doc_id),
-            )
         return self.get_document(doc_id)
 
     def delete_document(self, doc_id: str) -> bool:
@@ -237,19 +283,26 @@ class MetadataStore:
         clauses: list[str] = []
         params: list[str] = []
         if doc_id:
-            clauses.append("doc_id = ?")
+            clauses.append("c.doc_id = ?")
             params.append(doc_id)
         if strategy:
-            clauses.append("strategy = ?")
+            clauses.append("c.strategy = ?")
             params.append(strategy)
         if only_effective:
-            clauses.append("trang_thai = ?")
+            clauses.append("d.trang_thai = ?")
             params.append("con_hieu_luc")
 
-        sql = "SELECT * FROM chunks"
+        sql = """
+            SELECT
+                c.chunk_id, c.doc_id, c.strategy, c.chuong, c.dieu, c.khoan,
+                c.is_table, c.chunk_index, c.content,
+                d.so_hieu, d.ten_van_ban, d.trang_thai, d.source_url
+            FROM chunks c
+            INNER JOIN documents d ON c.doc_id = d.doc_id
+        """
         if clauses:
             sql += " WHERE " + " AND ".join(clauses)
-        sql += " ORDER BY doc_id, strategy, chunk_index"
+        sql += " ORDER BY c.doc_id, c.strategy, c.chunk_index"
 
         with self._connect() as conn:
             rows = conn.execute(sql, params).fetchall()
@@ -283,20 +336,28 @@ class MetadataStore:
         latency_ms: float,
     ) -> None:
         with self._connect() as conn:
-            conn.execute(
+            cur = conn.execute(
                 """
                 INSERT INTO chat_logs (
-                    query, mode, refused, used_crag, sub_queries_json, answer, latency_ms, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    query, mode, refused, used_crag, answer, latency_ms, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     query,
                     mode,
                     1 if refused else 0,
                     1 if used_crag else 0,
-                    json.dumps(sub_queries, ensure_ascii=False),
                     answer,
                     round(latency_ms, 2),
                     datetime.now(timezone.utc).isoformat(),
                 ),
             )
+            log_id = cur.lastrowid
+            if log_id is not None and sub_queries:
+                conn.executemany(
+                    """
+                    INSERT INTO chat_log_sub_queries (log_id, seq_order, sub_query)
+                    VALUES (?, ?, ?)
+                    """,
+                    [(log_id, idx, sq) for idx, sq in enumerate(sub_queries, start=1)],
+                )

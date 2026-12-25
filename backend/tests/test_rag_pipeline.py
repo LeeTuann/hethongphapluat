@@ -135,3 +135,56 @@ def test_fastapi_endpoints_end_to_end():
         body = cmp_res.json()
         assert body["naive"]["mode"] == "naive"
         assert body["hybrid"]["mode"] == "hybrid"
+
+
+def test_sqlite_schema_conforms_to_3nf(tmp_path: Path):
+    import sqlite3
+
+    pipeline = _make_pipeline(tmp_path)
+    store = pipeline.store
+
+    # 1. Xác nhận bảng chunks không lặp cột của documents (3NF) và chat_logs không chứa JSON đa trị (1NF)
+    conn = sqlite3.connect(str(store.db_path))
+    conn.row_factory = sqlite3.Row
+    try:
+        chunk_cols = {r["name"] for r in conn.execute("PRAGMA table_info(chunks)").fetchall()}
+        for forbidden in ("so_hieu", "ten_van_ban", "trang_thai", "source_url"):
+            assert forbidden not in chunk_cols
+
+        chat_cols = {r["name"] for r in conn.execute("PRAGMA table_info(chat_logs)").fetchall()}
+        assert "sub_queries_json" not in chat_cols
+
+        # 2. Xác nhận FK tự tham chiếu replaced_by_doc_id (100/2019 -> 168/2024)
+        doc_new = store.find_document_by_so_hieu("168/2024/NĐ-CP")
+        doc_old = store.find_document_by_so_hieu("100/2019/NĐ-CP")
+        assert doc_new is not None and doc_old is not None
+        assert doc_old.van_ban_thay_the == "168/2024/NĐ-CP"
+
+        row_old = conn.execute(
+            "SELECT replaced_by_doc_id FROM documents WHERE doc_id = ?", (doc_old.doc_id,)
+        ).fetchone()
+        assert row_old["replaced_by_doc_id"] == doc_new.doc_id
+
+        # 3. Chạy tình huống đa hành vi -> xác nhận chat_log_sub_queries lưu từng dòng nguyên tố
+        asyncio.run(
+            pipeline.answer(
+                ChatRequest(
+                    query="Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và có nồng độ cồn thì bị phạt sao?",
+                    mode="hybrid",
+                    top_k=5,
+                ),
+                log=True,
+            )
+        )
+        sub_rows = conn.execute(
+            "SELECT seq_order, sub_query FROM chat_log_sub_queries ORDER BY seq_order"
+        ).fetchall()
+        assert len(sub_rows) >= 2
+    finally:
+        conn.close()
+
+    # 4. Đổi trạng thái văn bản -> JOIN tự động phản ánh ngay khi list_chunks(only_effective=True)
+    updated = pipeline.update_status(doc_new.doc_id, "het_hieu_luc")
+    assert updated is not None and updated.trang_thai == "het_hieu_luc"
+    effective_chunks = store.list_chunks(doc_id=doc_new.doc_id, only_effective=True)
+    assert effective_chunks == []

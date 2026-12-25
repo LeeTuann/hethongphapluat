@@ -25,17 +25,17 @@ links:
 
 ## CRUD matrix
 
-| UC \ Entity | LEGAL_DOCUMENT | LEGAL_CHUNK | CHAT_SESSION | CHAT_MESSAGE | MESSAGE_CITATION | EVAL_RUN |
-| --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| UC1: Tra cứu điều khoản trực tiếp | R | R | CR | C | C | |
-| UC2: Phân tích tình huống đa hành vi | R | R | CR | C | C | |
-| UC3: Xem nguyên văn trích dẫn & nguồn gốc | R | R | | R | R | |
-| UC4: So sánh Naive RAG vs Hybrid RAG | R | R | | | | R |
-| UC5: Tra cứu bổ sung trực tuyến (CRAG) | | | | C | | |
-| UC6: Nạp văn bản pháp luật mới | C | C | | | | |
-| UC7: Xem trước phân đoạn điều khoản | R | R | | | | |
-| UC8: Cập nhật trạng thái hiệu lực | U | U | | | | |
-| UC9: Xóa văn bản khỏi kho | D | D | | | | |
+| UC \ Entity | LEGAL_DOCUMENT | LEGAL_CHUNK | CHAT_SESSION | CHAT_MESSAGE | CHAT_SUB_QUERY | MESSAGE_CITATION | EVAL_RUN |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| UC1: Tra cứu điều khoản trực tiếp | R | R | CR | C | C | C | |
+| UC2: Phân tích tình huống đa hành vi | R | R | CR | C | C | C | |
+| UC3: Xem nguyên văn trích dẫn & nguồn gốc | R | R | | R | | R | |
+| UC4: So sánh Naive RAG vs Hybrid RAG | R | R | | | | | R |
+| UC5: Tra cứu bổ sung trực tuyến (CRAG) | | | | C | | | |
+| UC6: Nạp văn bản pháp luật mới | C | C | | | | | |
+| UC7: Xem trước phân đoạn điều khoản | R | R | | | | | |
+| UC8: Cập nhật trạng thái hiệu lực | U | | | | | | |
+| UC9: Xóa văn bản khỏi kho | D | D | | | | | |
 
 ## Actors
 

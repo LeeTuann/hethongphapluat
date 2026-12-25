@@ -72,7 +72,8 @@ Chi tiết thuộc tính và quan hệ được mô hình hóa trong [[legal-rag
 - `LEGAL_DOCUMENT`: Văn bản quy phạm pháp luật (số hiệu, tên, loại, lĩnh vực, ngày hiệu lực, trạng thái, văn bản thay thế, link nguồn).
 - `LEGAL_CHUNK`: Đoạn văn bản đã phân tách (chiến lược cắt `structure` hoặc `fixed`, vị trí Chương/Điều/Khoản, cờ bảng biểu, nội dung).
 - `CHAT_SESSION`: Phiên hội thoại tra cứu của người dùng.
-- `CHAT_MESSAGE`: Từng lượt hỏi và trả lời trong phiên hội thoại (chế độ tìm kiếm, truy vấn con, cờ từ chối, cờ CRAG, độ trễ).
+- `CHAT_MESSAGE`: Từng lượt hỏi và trả lời trong phiên hội thoại (chế độ tìm kiếm, cờ từ chối, cờ CRAG, độ trễ).
+- `CHAT_SUB_QUERY`: Từng truy vấn con nguyên tố được phân rã từ tình huống pháp lý phức tạp (đảm bảo chuẩn 1NF).
 - `MESSAGE_CITATION`: Các trích dẫn gắn với từng câu trả lời và trỏ ngược về đoạn văn bản gốc.
 - `EVAL_RUN`: Bản ghi kết quả thực nghiệm đối chứng (Recall@5, MRR, NDCG@5, Refusal Accuracy, thời gian phản hồi).
 
