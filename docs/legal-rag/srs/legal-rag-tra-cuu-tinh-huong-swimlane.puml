@@ -1,0 +1,63 @@
+@startuml
+!theme plain
+title Quy trình tra cứu và phân tích tình huống pháp lý (Hybrid RAG)
+
+|Người tra cứu|
+start
+:Nhập câu hỏi hoặc tình huống thực tế;
+:Chọn bộ lọc hiệu lực và tùy chọn CRAG;
+
+|Hệ thống Tra cứu Pháp luật|
+:Kiểm tra hợp lệ câu hỏi và kho văn bản;
+if (Hợp lệ và kho có dữ liệu?) then (Không)
+  |Người tra cứu|
+  :Nhận thông báo lỗi hoặc hướng dẫn nạp mẫu;
+  stop
+else (Có)
+endif
+
+|Hệ thống Tra cứu Pháp luật|
+if (Tình huống nhiều hành vi?) then (Có)
+  |Hệ thống Tra cứu Pháp luật|
+  :Phân rã thành truy vấn con chuẩn thuật ngữ luật;
+  :Chạy tìm kiếm song song cho từng ý;
+else (Không)
+  |Hệ thống Tra cứu Pháp luật|
+  :Mở rộng thuật ngữ pháp lý câu hỏi đơn;
+endif
+
+|Hệ thống Tra cứu Pháp luật|
+:Lọc văn bản theo trạng thái hiệu lực;
+:Tìm kiếm lai BM25 + Vector và gộp RRF;
+:Xếp hạng lại ứng viên bằng Reranker;
+
+if (Điểm tin cậy đạt ngưỡng?) then (Đạt)
+  |Hệ thống Tra cứu Pháp luật|
+  :Tổng hợp câu trả lời kèm trích dẫn Nguồn X;
+  |Người tra cứu|
+  :Đọc câu trả lời và bấm nhãn trích dẫn;
+  |Hệ thống Tra cứu Pháp luật|
+  :Hiển thị nguyên văn điều khoản và hiệu lực;
+  if (Người dùng mở link gốc?) then (Có)
+    |Cổng luật chính thống|
+    :Hiển thị văn bản trên vbpl.vn / chinhphu.vn;
+    stop
+  else (Không)
+    stop
+  endif
+else (Chưa đạt)
+  |Hệ thống Tra cứu Pháp luật|
+  if (Có bật tra cứu bổ sung CRAG?) then (Có)
+    :Gửi truy vấn tới cổng luật chính thống;
+    |Cổng luật chính thống|
+    :Trả về kết quả tham chiếu từ vbpl.vn;
+    |Hệ thống Tra cứu Pháp luật|
+    :Tổng hợp kèm nhãn Nguồn trực tuyến hoặc từ chối;
+  else (Không)
+    :Từ chối trả lời để tránh ảo giác pháp lý;
+  endif
+  |Người tra cứu|
+  :Nhận cảnh báo thiếu căn cứ hoặc nguồn trực tuyến;
+  stop
+endif
+@enduml

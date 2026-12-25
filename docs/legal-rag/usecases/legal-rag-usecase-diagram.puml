@@ -1,0 +1,45 @@
+@startuml
+left to right direction
+skinparam packageStyle rectangle
+
+actor "Người tra cứu" as User
+actor "Quản trị viên" as Admin
+actor "Cổng luật chính thống\n(vbpl.vn / chinhphu.vn)" as Portal
+
+rectangle "System: Tra cứu Pháp luật Việt Nam (Hybrid RAG)" {
+  package "Tra cứu & Đối chiếu" {
+    usecase "UC1: Tra cứu điều khoản\ntrực tiếp" as UC1
+    usecase "UC2: Phân tích tình huống\nđa hành vi" as UC2
+    usecase "UC4: So sánh Naive RAG\nvs Hybrid RAG" as UC4
+    usecase "UC3: Xem nguyên văn\ntrích dẫn & nguồn gốc" as UC3
+    usecase "UC5: Tra cứu bổ sung\ntrực tuyến (CRAG)" as UC5
+  }
+
+  package "Quản trị Kho văn bản" {
+    usecase "UC6: Nạp văn bản\npháp luật mới" as UC6
+    usecase "UC7: Xem trước phân đoạn\nđiều khoản" as UC7
+    usecase "UC8: Cập nhật trạng thái\nhiệu lực" as UC8
+    usecase "UC9: Xóa văn bản\nkhỏi kho" as UC9
+  }
+}
+
+User -- UC1
+User -- UC2
+User -- UC4
+
+Admin -- UC6
+Admin -- UC7
+Admin -- UC8
+Admin -- UC9
+
+UC3 ..> UC1 : <<extend>>
+UC3 ..> UC2 : <<extend>>
+UC5 ..> UC1 : <<extend>>
+UC5 ..> UC2 : <<extend>>
+
+UC1 -[hidden]-> UC3
+UC2 -[hidden]-> UC5
+
+UC3 -- Portal
+UC5 -- Portal
+@enduml
