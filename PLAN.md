@@ -57,7 +57,7 @@ Dự án đã được dựng thành **một khối thống nhất tại `d:\une
 
 ---
 
-## 2. Kế hoạch triển khai tiếp theo (4 giai đoạn đến khi bảo vệ)
+## 2. Kế hoạch triển khai tiếp theo (5 giai đoạn đến khi deploy & bảo vệ)
 
 ### Giai đoạn 1 — Dữ liệu thật & Bật AI / Qdrant thật *(Ưu tiên cao nhất)*
 - [ ] Chốt **1 cụm văn bản pháp luật chính thức**:
@@ -65,7 +65,8 @@ Dự án đã được dựng thành **một khối thống nhất tại `d:\une
   - *Hoặc:* `Bộ luật Lao động 45/2019/QH14` + `Nghị định 145/2020/NĐ-CP` + `Nghị định 12/2022/NĐ-CP`.
 - [ ] Tải toàn văn sạch (DOCX/HTML/PDF text-based) từ `vbpl.vn` / `vanban.chinhphu.vn` và kiểm tra lỗi bảng biểu, tiêu đề, ký tự lạ.
 - [ ] Khởi động Qdrant bằng Docker (`docker compose up -d`), đặt `VECTOR_BACKEND=qdrant` trong `.env`.
-- [ ] Điền `GEMINI_API_KEY` (`LLM_PROVIDER=gemini`, `EMBEDDING_PROVIDER=gemini`) và cấu hình Reranker thật (`JINA_API_KEY` hoặc Cohere API).
+- [x] Điền `GEMINI_API_KEY` cục bộ (`LLM_PROVIDER=gemini`, `EMBEDDING_PROVIDER=gemini`) và kiểm thử thành công end-to-end với dữ liệu mẫu.
+- [ ] Cấu hình Reranker thật (`JINA_API_KEY` hoặc Cohere API) để nâng độ chính xác xếp hạng lại.
 - [ ] Nâng cấp `parser.py` & `chunker.py` xử lý văn bản dài thực tế: hỗ trợ cấp `Mục`, `Điểm a), b), c)`, **Parent-Child Chunking** (tìm theo Khoản, nạp ngữ cảnh toàn Điều) và xử lý bảng nhiều trang.
 
 ### Giai đoạn 2 — Tối ưu lõi Hybrid RAG & Kiểm soát ảo giác
@@ -76,7 +77,7 @@ Dự án đã được dựng thành **một khối thống nhất tại `d:\une
 
 ### Giai đoạn 3 — Hoàn thiện ứng dụng Web & Trải nghiệm người dùng
 - [ ] Bổ sung **Streaming SSE** cho `/api/chat` để câu trả lời hiển thị mượt theo thời gian thực.
-- [ ] Thêm **lịch sử hội thoại nhiều lượt (multi-turn)** lưu trong SQLite và xem lại phiên hỏi đáp cũ.
+- [ ] Thêm **lịch sử hội thoại nhiều lượt (multi-turn)** lưu trong DB chuẩn 3NF và xem lại phiên hỏi đáp cũ.
 - [ ] Thêm bộ lọc tra cứu nâng cao (theo `linh_vuc`, `loai_van_ban`, `so_hieu`, `trang_thai`).
 - [ ] Thêm xác thực/đăng nhập nhẹ bảo vệ trang Quản trị tài liệu.
 - [ ] Thêm tab **Dashboard Đánh giá** đọc `eval/ablation_results.json` và hiển thị biểu đồ so sánh ngay trên giao diện Web.
@@ -84,13 +85,25 @@ Dự án đã được dựng thành **một khối thống nhất tại `d:\une
 ### Giai đoạn 4 — Thực nghiệm báo cáo, Sơ đồ & Bảo vệ
 - [ ] Mở rộng `Golden Dataset` lên **60–80 câu hỏi có gán nhãn** trên bộ văn bản thật (đủ 6 nhóm: tra cứu trực tiếp, paraphrase đời thường, tình huống đa điều khoản, bảng biểu, lọc hiệu lực và ngoài phạm vi).
 - [ ] Mở rộng `eval/run_ablation.py` đo thêm chỉ số Generation: `Faithfulness`, `Answer Relevancy`, `Citation Accuracy` (kết hợp LLM-as-a-Judge / RAGAS và chấm tay chéo).
-- [ ] Cài `mmdc` (`@mermaid-js/mermaid-cli`) nếu cần chạy `mermaid-verify.mjs`, sau đó tận dụng bộ **11 Diagram Skills** trong `.agents/skills/` để vẽ bộ sơ đồ chuẩn đưa vào báo cáo:
-  - `usecase-diagram` (tổng quan actor & use case)
-  - `sequence` (luồng Ingestion & Query Hybrid RAG + CRAG)
-  - `activity-swimlane` (quy trình xử lý tình huống pháp lý)
-  - `erd` / `d2-erd` (cơ sở dữ liệu & metadata văn bản)
-  - `d2-architect` (kiến trúc tổng thể hệ thống)
+- [x] Hoàn thiện bộ tài liệu BA & biểu đồ cốt lõi trong `docs/legal-rag/` (`SRS`, `Use Case UML`, `Activity Swimlane`, `2 Sequence`, `ERD chuẩn 3NF`, `State Diagram`).
+- [ ] *(Tùy chọn)* Bổ sung sơ đồ kiến trúc tổng thể (`d2-architect`) và xuất ảnh PNG chèn trực tiếp vào báo cáo Word/Slide.
 - [ ] Hoàn thiện báo cáo, slide bảo vệ và quay **video demo dự phòng** (phòng sự cố mạng/quota API).
+
+### Giai đoạn 5 — Triển khai lên Web thật (Deployment & Tên miền) *(Trước bảo vệ 5–7 ngày)*
+- [ ] **Chuẩn bị code cho môi trường Production:**
+  - Cập nhật `frontend/src/api.ts` đọc biến `VITE_API_BASE_URL` và khai báo URL Frontend thật vào `CORS_ORIGINS` trên Backend.
+  - Bổ sung hỗ trợ `QDRANT_API_KEY` trong `backend/app/config.py` và `retriever.py` (nếu dùng Qdrant Cloud).
+  - Bật xác thực Admin Token cho các API quản trị (`POST /upload`, `PATCH /status`, `DELETE`) để tránh người lạ sửa/xóa dữ liệu.
+  - Thêm giới hạn tần suất (Rate Limiting) cho `/api/chat` và `/api/compare` để bảo vệ quota `GEMINI_API_KEY`.
+  - Chuyển `store.py` sang PostgreSQL (Neon/Supabase) nếu dùng Render Free, hoặc mount Docker Volume nếu chạy trên VPS.
+- [ ] **Deploy lên Server / Hosting (chọn 1 trong 2 phương án):**
+  - *Phương án 1 (Miễn phí 100% — khuyên dùng):* Frontend trên **Vercel** (`Root: frontend`) + Backend trên **Render** (`Root: backend`, điền biến môi trường `GEMINI_API_KEY` trên dashboard) + **Qdrant Cloud** (Free 1GB) + **Neon/Supabase** (PostgreSQL Free). *(Lưu ý: Render Free ngủ đông sau 15 phút không truy cập — mở sẵn web 1 phút trước khi demo.)*
+  - *Phương án 2 (Ổn định nhất khi bảo vệ):* Đóng gói `frontend` (Nginx) + `backend` (FastAPI) + `qdrant` vào `docker-compose.yml` trên 1 VPS Linux (tận dụng **GitHub Student Developer Pack** hoặc VPS 2 vCPU / 4GB RAM) kèm **Caddy** tự cấp HTTPS.
+- [ ] **Gắn tên miền (Tùy chọn):**
+  - Dùng ngay đường dẫn HTTPS miễn phí do Vercel cấp (ví dụ `https://hethongphapluat.vercel.app`), **hoặc** đăng ký tên miền riêng (sinh viên Việt Nam có thể đăng ký `.id.vn` miễn phí 2 năm qua VNNIC) rồi trỏ bản ghi DNS về Server/Vercel đã deploy.
+- [ ] **Kiểm thử & Bảo mật sau Deploy:**
+  - Mở kiểm tra thực tế trên cả điện thoại và laptop, tạo mã QR gắn lên slide để hội đồng quét dùng thử trực tiếp.
+  - Xoay/thu hồi API key cũ đã từng chia sẻ lúc phát triển trước khi bàn giao hoặc công khai.
 
 ---
 
@@ -99,10 +112,10 @@ Dự án đã được dựng thành **một khối thống nhất tại `d:\une
 | Thành viên | Nhánh làm việc gợi ý | Trách nhiệm chính |
 | :--- | :--- | :--- |
 | **Người 1 (AI / RAG & Thực nghiệm)** | `feat/ai-rag` | Dữ liệu thật `vbpl.vn`, `parser.py`, `chunker.py` (Parent-Child), `tokenizer.py`, `reranker.py`, `query_analyzer.py`, `Golden Dataset` 60–80 câu, `eval/run_ablation.py`. |
-| **Người 2 (Backend & Infra)** | `feat/backend-api` | Docker Qdrant, `store.py`, API Streaming SSE, lịch sử hội thoại multi-turn, CRAG grounding, xác thực trang Admin, log & bảo mật `.env`. |
-| **Người 3 (Frontend, Sơ đồ & Báo cáo)** | `feat/frontend-ui` | Hoàn thiện `ChatView`, `CompareView`, `DocumentsView`, tab biểu đồ đánh giá, vẽ sơ đồ bằng `.agents/skills/`, tổng hợp báo cáo & slide. |
+| **Người 2 (Backend & Infra)** | `feat/backend-api` | Docker Qdrant, `store.py`, API Streaming SSE, lịch sử hội thoại multi-turn, CRAG grounding, xác thực trang Admin, Rate Limiting & cấu hình deploy Backend. |
+| **Người 3 (Frontend, Sơ đồ & Báo cáo)** | `feat/frontend-ui` | Hoàn thiện `ChatView`, `CompareView`, `DocumentsView`, tab biểu đồ đánh giá, deploy Frontend Vercel, tổng hợp báo cáo & slide. |
 
-> **Quy tắc Git:** Không push trực tiếp vào `main` khi làm song song — tạo nhánh tính năng, mở Pull Request (PR) để thành viên khác rà soát trước khi merge.
+> **Quy tắc Git:** Không push trực tiếp vào `main` khi làm song song — tạo nhánh tính năng, mở Pull Request (PR) vào `dev` để kiểm thử chung trước khi merge vào `main`.
 
 ---
 
@@ -111,13 +124,7 @@ Dự án đã được dựng thành **một khối thống nhất tại `d:\une
 ### Trước khi push — kiểm tra bắt buộc
 - [x] Không commit `.env` chứa API key thật (chỉ commit `.env.example`).
 - [x] Đã ignore `backend/.venv/`, `frontend/node_modules/`, `frontend/dist/`, `*.db`, `qdrant_storage/`, `.pytest_cache/`, `.agents/`.
-- [ ] Sau khi tạo repo trống trên GitHub (không tick "Add a README"), chạy 3 lệnh sau trong PowerShell tại `d:\uneti\ttck`:
-
-```powershell
-git remote add origin https://github.com/<tai-khoan-cua-ban>/<ten-repo>.git
-git branch -M main
-git push -u origin main
-```
+- [x] Đã đẩy mã nguồn dự án lên repo GitHub: `https://github.com/LeeTuann/hethongphapluat.git` (`main`, `dev`, `feat/ai-rag`, `feat/backend-api`, `feat/frontend-ui`).
 
 ### Lưu ý khi thành viên khác clone repo về máy
 ```powershell
