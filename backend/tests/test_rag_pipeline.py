@@ -480,6 +480,13 @@ def test_official_corpus_files_exist_and_chunk_cleanly():
     so_hieu_set = {e["so_hieu"] for e in entries}
     assert {"36/2024/QH15", "168/2024/NĐ-CP", "151/2024/NĐ-CP", "100/2019/NĐ-CP"} == so_hieu_set
 
+    expected_dieu_counts = {
+        "36/2024/QH15": 89,
+        "168/2024/NĐ-CP": 55,
+        "151/2024/NĐ-CP": 39,
+        "100/2019/NĐ-CP": 86,
+    }
+
     for entry in entries:
         fpath = corpus_dir / entry["filename"]
         assert fpath.exists()
@@ -497,4 +504,46 @@ def test_official_corpus_files_exist_and_chunk_cleanly():
         )
         chunks = legal_structure_chunk(text, f"doc_{entry['filename']}", meta)
         unique_dieu = {c.dieu for c in chunks if c.dieu}
-        assert len(unique_dieu) >= 20, f"{entry['so_hieu']} chỉ tách được {len(unique_dieu)} Điều"
+        expected = expected_dieu_counts[entry["so_hieu"]]
+        assert len(unique_dieu) == expected, (
+            f"{entry['so_hieu']} tách được {len(unique_dieu)} Điều (kỳ vọng {expected}): {sorted(unique_dieu)}"
+        )
+        if entry["so_hieu"] == "168/2024/NĐ-CP":
+            assert "Điều 125" not in unique_dieu
+
+
+def test_chunker_ignores_wrapped_inline_article_and_chapter_references():
+    raw = (
+        "Chương II\n"
+        "THẨM QUYỀN, THỦ TỤC XỬ PHẠT\n"
+        "TRONG LĨNH VỰC GIAO THÔNG ĐƯỜNG BỘ\n\n"
+        "Điều 48. Tạm giữ phương tiện, giấy tờ có liên quan\n"
+        "1. Theo quy định tại khoản 1, khoản 2\n"
+        "Điều 125 của Luật Xử lý vi phạm hành chính, người có thẩm quyền được tạm giữ xe.\n"
+        "2. Áp dụng đối với các hành vi quy định tại Điều 68, Điều 69,\n"
+        "Điều 73.\n"
+        "3. Người có thẩm quyền quy định tại Mục 1\n"
+        "Chương III của Nghị định này có trách nhiệm thi hành.\n"
+        "Điều 49. Hiệu lực thi hành\n"
+        "1. Nghị định này có hiệu lực từ ngày 01/01/2025.\n"
+    )
+    meta = DocumentCreateMeta(
+        so_hieu="168/2024/NĐ-CP",
+        ten_van_ban="Nghị định mẫu kiểm thử",
+        trang_thai="con_hieu_luc",
+        source_url="https://congbao.chinhphu.vn",
+    )
+    chunks = legal_structure_chunk(raw, "doc_wrap_test", meta)
+    unique_dieu = {c.dieu for c in chunks if c.dieu}
+    assert unique_dieu == {"Điều 48", "Điều 49"}
+    assert "Điều 125" not in unique_dieu
+    assert "Điều 73" not in unique_dieu
+
+    d48 = next(c for c in chunks if c.dieu == "Điều 48")
+    assert d48.chuong == "Chương II - THẨM QUYỀN, THỦ TỤC XỬ PHẠT TRONG LĨNH VỰC GIAO THÔNG ĐƯỜNG BỘ"
+    assert "Điều 125 của Luật Xử lý vi phạm hành chính" in d48.content
+    assert "Điều 73." in d48.content
+    assert "Chương III của Nghị định này" in d48.content
+
+    d49 = next(c for c in chunks if c.dieu == "Điều 49")
+    assert d49.chuong == "Chương II - THẨM QUYỀN, THỦ TỤC XỬ PHẠT TRONG LĨNH VỰC GIAO THÔNG ĐƯỜNG BỘ"

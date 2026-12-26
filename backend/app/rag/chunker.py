@@ -2,9 +2,18 @@ import re
 
 from app.schemas import ChunkItem, DocumentCreateMeta
 
-CHUONG_RE = re.compile(r"^\s*(Chương\s+[IVXLCDM\d]+[^\n]*)", re.IGNORECASE)
-MUC_RE = re.compile(r"^\s*(Mục\s+[IVXLCDM\d]+[^\n]*)", re.IGNORECASE)
-DIEU_RE = re.compile(r"^\s*(Điều\s+\d+\.?\s*[^\n]*)", re.IGNORECASE)
+CHUONG_RE = re.compile(
+    r"^\s*(Chương\s+[IVXLCDM\d]+(?:\s*$|\s*[.:–—-]\s*\S[^\n]*))",
+    re.IGNORECASE,
+)
+MUC_RE = re.compile(
+    r"^\s*(Mục\s+[IVXLCDM\d]+(?:\s*$|\s*[.:–—-]\s*\S[^\n]*))",
+    re.IGNORECASE,
+)
+DIEU_RE = re.compile(
+    r"^\s*(Điều\s+\d+[a-zA-ZđĐ]?(?:\s*[.:]\s*\S|\s+[–—-]\s+\S)[^\n]*)",
+    re.IGNORECASE,
+)
 KHOAN_RE = re.compile(r"^\s*(\d+)\.\s+(.+)")
 DIEM_RE = re.compile(r"^\s*([a-zđ])\)\s+(.+)", re.IGNORECASE)
 
@@ -76,7 +85,7 @@ def _build_header(meta: DocumentCreateMeta, section_ctx: str, dieu_label: str) -
 
 
 def _extract_dieu_short(dieu_heading: str) -> str:
-    match = re.match(r"^(Điều\s+\d+)", dieu_heading.strip(), re.IGNORECASE)
+    match = re.match(r"^(Điều\s+\d+[a-zA-ZđĐ]?)", dieu_heading.strip(), re.IGNORECASE)
     return match.group(1) if match else dieu_heading.strip()[:40]
 
 
@@ -362,14 +371,15 @@ def legal_structure_chunk(
             current_dieu_short = _extract_dieu_short(current_dieu_heading)
             continue
 
-        if expecting_chuong_title and not current_dieu_heading and line == line.upper():
-            current_chuong = f"{current_chuong} - {line}"
-            expecting_chuong_title = False
+        is_upper_heading = line == line.upper() and any(ch.isalpha() for ch in line)
+        if expecting_chuong_title and not current_dieu_heading and is_upper_heading:
+            sep = " " if " - " in current_chuong else " - "
+            current_chuong = f"{current_chuong}{sep}{line}"
             continue
 
-        if expecting_muc_title and not current_dieu_heading and line == line.upper():
-            current_muc = f"{current_muc} - {line}"
-            expecting_muc_title = False
+        if expecting_muc_title and not current_dieu_heading and is_upper_heading:
+            sep = " " if " - " in current_muc else " - "
+            current_muc = f"{current_muc}{sep}{line}"
             continue
 
         expecting_chuong_title = False
