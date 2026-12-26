@@ -85,42 +85,66 @@ d:\uneti\ttck\
 
 ---
 
-## 4. Yêu cầu môi trường & Cài đặt nhanh (Windows PowerShell)
+## 4. Yêu cầu môi trường, Cài đặt & Cách chạy project (Windows PowerShell)
 
 ### Yêu cầu
 - **Python** 3.11+ (đã kiểm thử với `Python 3.13.13`)
 - **Node.js** 18+ & `npm`
 - **Docker Desktop** *(tùy chọn — chỉ cần khi bật `VECTOR_BACKEND=qdrant`)*
 
-### Bước 1: Tạo file `.env`
+### 4.1. Cài đặt lần đầu (sau khi `git clone`)
 ```powershell
+git clone https://github.com/LeeTuann/hethongphapluat.git
+cd hethongphapluat
 Copy-Item .env.example .env
-```
-> Mặc định `.env.example` dùng chế độ chạy ngay không cần API key (`VECTOR_BACKEND=memory`, `EMBEDDING_PROVIDER=local_hash`, `RERANKER_PROVIDER=lexical`, `LLM_PROVIDER=mock`).
 
-### Bước 2: (Tùy chọn) Chạy Qdrant bằng Docker
+# Cài Backend
+python -m venv backend\.venv
+backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+
+# Cài Frontend
+cd frontend
+npm install
+cd ..
+```
+> Mặc định `.env.example` chạy được ngay không cần API key (`VECTOR_BACKEND=memory`, `EMBEDDING_PROVIDER=local_hash`, `RERANKER_PROVIDER=lexical`, `LLM_PROVIDER=mock`). Nếu muốn tìm ngữ nghĩa tiếng Việt thật không tốn quota, đổi `EMBEDDING_PROVIDER=local_onnx` (xem mục 5).
+
+### 4.2. Chạy project hàng ngày (2 cửa sổ PowerShell)
+
+*(Tùy chọn)* Nếu bật `VECTOR_BACKEND=qdrant` trong `.env`, chạy Qdrant bằng Docker trước:
 ```powershell
 docker compose up -d
 ```
-Sau đó đổi `VECTOR_BACKEND=qdrant` trong `.env`. Dashboard Qdrant: `http://localhost:6333/dashboard`.
+*(Dashboard Qdrant: `http://localhost:6333/dashboard`.)*
 
-### Bước 3: Cài đặt & chạy Backend (FastAPI)
+**Terminal 1 — Backend (FastAPI tại cổng `8000`):**
 ```powershell
-python -m venv backend\.venv
-backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+cd d:\uneti\ttck
 backend\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
 ```
 - Swagger API Docs: `http://127.0.0.1:8000/docs`
 - Health Check: `http://127.0.0.1:8000/api/health`
 
-### Bước 4: Cài đặt & chạy Frontend (React + Vite)
-Mở terminal PowerShell thứ hai:
+**Terminal 2 — Frontend (React + Vite tại cổng `5173`):**
 ```powershell
-cd frontend
-npm install
+cd d:\uneti\ttck\frontend
 npm run dev
 ```
-Mở trình duyệt tại: `http://localhost:5173` → Vào tab **Quản trị Văn bản** → nhấn **Nạp bộ dữ liệu mẫu** để nạp *NĐ 168/2024* (còn hiệu lực) và *NĐ 100/2019* (hết hiệu lực), sau đó trải nghiệm ngay tab **Tra cứu & Tình huống** và **So sánh Naive vs Hybrid**.
+- Mở trình duyệt tại: **`http://localhost:5173`** *(Vite tự proxy `/api` sang `http://127.0.0.1:8000`)*.
+
+### 4.3. Trình tự test nhanh trên giao diện (`http://localhost:5173`)
+
+1. **Tab `Quản trị Văn bản` — Nạp dữ liệu & kiểm tra cắt đoạn:**
+   - **Nạp mẫu nhanh (2 trích đoạn):** test tức thì `168/2024/NĐ-CP` (còn hiệu lực) & `100/2019/NĐ-CP` (hết hiệu lực).
+   - **Nạp bộ luật thực tế (4 văn bản Công báo CP):** nạp trọn bộ 453 trang (`36/2024/QH15`, `168/2024/NĐ-CP`, `151/2024/NĐ-CP`, `100/2019/NĐ-CP`). Lần sau khởi động lại sẽ đọc từ cache SQLite, không tính lại embedding.
+   - **Nhập trực tiếp từ URL chính thống:** bấm nút **Điền nhanh** (`Luật 36/2024/QH15`, `NĐ 168/2024/NĐ-CP`, `NĐ 151/2024/NĐ-CP`) → **Tải từ URL & Đánh chỉ mục**. Thử dán một link thương mại (`https://thuvienphapluat.vn/...`) để xác nhận hệ thống chặn theo quy tắc `[BR-legal-rag-007]`.
+   - Bấm **Xem chunks** ở từng văn bản để đối chiếu `Structure-aware` và `Fixed-size`.
+2. **Tab `Tra cứu & Tình huống` — 3 câu test chuẩn:**
+   - **Tình huống đa hành vi (Query Decomposition):** *"Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và đo nồng độ cồn 0,3 mg/lít khí thở thì bị phạt bao nhiêu tiền, trừ mấy điểm và có bị giữ xe không?"* → kiểm tra truy vấn con đã tách và bấm `[Nguồn 1]`, `[Nguồn 2]` để xem nguyên văn điều khoản.
+   - **Lọc hiệu lực văn bản:** *"Mức phạt vượt đèn đỏ xe máy hiện nay là bao nhiêu?"* → bật **Chỉ văn bản còn hiệu lực**, kết quả chỉ trích dẫn `168/2024/NĐ-CP` và loại bỏ `100/2019/NĐ-CP`.
+   - **Chống ảo giác & CRAG (câu ngoài phạm vi):** *"Thủ tục ly hôn thuận tình và chia tài sản chung vợ chồng quy định thế nào?"* → tắt CRAG sẽ **từ chối trả lời**; bật CRAG (khi có Gemini key) sẽ tra cứu trực tuyến bổ sung từ nguồn chính thống.
+3. **Tab `So sánh Naive vs Hybrid`:**
+   - Nhập câu tình huống ở trên để xem 2 cột đối chiếu song song kèm bảng điểm `BM25 / Vector / RRF / Rerank`.
 
 ---
 
