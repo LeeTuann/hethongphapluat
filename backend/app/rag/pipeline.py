@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import json
 import time
 from pathlib import Path
 
@@ -12,12 +13,14 @@ from app.rag.parser import extract_text_from_bytes
 from app.rag.query_analyzer import QueryAnalyzer
 from app.rag.reranker import RerankerService
 from app.rag.retriever import HybridRetriever
+from app.rag.url_importer import fetch_official_legal_url
 from app.schemas import (
     ChatRequest,
     ChatResponse,
     Citation,
     CompareResponse,
     DocumentCreateMeta,
+    DocumentImportUrlRequest,
     DocumentInfo,
     RetrievedChunkScore,
     TrangThaiHieuLuc,
@@ -46,14 +49,22 @@ class LegalRAGPipeline:
         all_chunks = self.store.list_chunks()
         self.retriever.sync_all_chunks(all_chunks)
 
-    def ingest_document(
-        self, filename: str, raw_bytes: bytes, meta: DocumentCreateMeta
+    def ingest_text(
+        self,
+        filename: str,
+        text: str,
+        meta: DocumentCreateMeta,
+        replace_existing: bool = False,
     ) -> DocumentInfo:
-        text = extract_text_from_bytes(filename, raw_bytes)
         if not text.strip():
-            raise ValueError("Không trích xuất được nội dung văn bản từ file tải lên.")
+            raise ValueError("Không trích xuất được nội dung văn bản từ tài liệu đầu vào.")
 
         doc_id = _make_doc_id(meta.so_hieu, filename)
+        if replace_existing:
+            existing = self.store.find_document_by_so_hieu(meta.so_hieu)
+            if existing is not None and existing.doc_id != doc_id:
+                self.delete_document(existing.doc_id)
+
         self.store.upsert_document(doc_id=doc_id, filename=filename, meta=meta)
 
         structure_chunks = legal_structure_chunk(text, doc_id, meta)
@@ -67,6 +78,81 @@ class LegalRAGPipeline:
         info = self.store.get_document(doc_id)
         assert info is not None
         return info
+
+    def ingest_document(
+        self,
+        filename: str,
+        raw_bytes: bytes,
+        meta: DocumentCreateMeta,
+        replace_existing: bool = False,
+    ) -> DocumentInfo:
+        text = extract_text_from_bytes(filename, raw_bytes)
+        return self.ingest_text(filename, text, meta, replace_existing=replace_existing)
+
+    def import_from_url(self, req: DocumentImportUrlRequest) -> DocumentInfo:
+        max_bytes = max(1, self.settings.max_upload_mb) * 1024 * 1024
+        fetched = fetch_official_legal_url(req.url, max_bytes=max_bytes)
+
+        so_hieu = req.so_hieu.strip() or fetched.so_hieu.strip()
+        ten_van_ban = req.ten_van_ban.strip() or fetched.ten_van_ban.strip()
+        if not so_hieu:
+            raise ValueError(
+                "Không tự động nhận diện được Số hiệu văn bản từ URL. Vui lòng nhập thêm ô Số hiệu."
+            )
+        if not ten_van_ban:
+            raise ValueError(
+                "Không tự động nhận diện được Tên văn bản từ URL. Vui lòng nhập thêm ô Tên văn bản."
+            )
+
+        meta = DocumentCreateMeta(
+            so_hieu=so_hieu,
+            ten_van_ban=ten_van_ban,
+            loai_van_ban=req.loai_van_ban.strip() or fetched.loai_van_ban or "Nghị định",
+            linh_vuc=req.linh_vuc.strip() or "giao_thong",
+            ngay_ban_hanh=req.ngay_ban_hanh.strip() or fetched.ngay_ban_hanh,
+            ngay_hieu_luc=req.ngay_hieu_luc.strip() or fetched.ngay_hieu_luc,
+            trang_thai=req.trang_thai,
+            van_ban_thay_the=req.van_ban_thay_the.strip(),
+            source_url=fetched.source_url,
+        )
+        return self.ingest_text(
+            filename=fetched.filename,
+            text=fetched.text,
+            meta=meta,
+            replace_existing=req.replace_existing,
+        )
+
+    def seed_official_corpus(self) -> list[DocumentInfo]:
+        """Nạp trọn bộ văn bản pháp luật toàn văn chính thống từ data/raw/corpus/manifest.json."""
+        corpus_dir = PROJECT_ROOT / "data" / "raw" / "corpus"
+        manifest_path = corpus_dir / "manifest.json"
+        if not manifest_path.exists():
+            raise ValueError(
+                "Chưa tìm thấy data/raw/corpus/manifest.json. "
+                "Vui lòng chạy: backend\\.venv\\Scripts\\python.exe backend\\scripts\\fetch_official_corpus.py"
+            )
+
+        entries = json.loads(manifest_path.read_text(encoding="utf-8"))
+        docs: list[DocumentInfo] = []
+        for entry in entries:
+            fname = str(entry["filename"])
+            fpath = corpus_dir / fname
+            if not fpath.exists():
+                continue
+            meta = DocumentCreateMeta(
+                so_hieu=str(entry["so_hieu"]),
+                ten_van_ban=str(entry["ten_van_ban"]),
+                loai_van_ban=str(entry.get("loai_van_ban", "Nghị định")),
+                linh_vuc=str(entry.get("linh_vuc", "giao_thong")),
+                ngay_ban_hanh=str(entry.get("ngay_ban_hanh", "")),
+                ngay_hieu_luc=str(entry.get("ngay_hieu_luc", "")),
+                trang_thai=entry.get("trang_thai", "con_hieu_luc"),
+                van_ban_thay_the=str(entry.get("van_ban_thay_the", "")),
+                source_url=str(entry.get("source_url", "https://congbao.chinhphu.vn")),
+            )
+            text = fpath.read_text(encoding="utf-8")
+            docs.append(self.ingest_text(fname, text, meta, replace_existing=True))
+        return docs
 
     def seed_sample_documents(self) -> list[DocumentInfo]:
         """Nạp 2 trích đoạn mẫu: NĐ 168/2024 (còn hiệu lực) và NĐ 100/2019 (hết hiệu lực)."""

@@ -1,0 +1,77 @@
+[
+  {
+    "filename": "luat_36_2024_qh15.txt",
+    "so_hieu": "36/2024/QH15",
+    "ten_van_ban": "Luật Trật tự, an toàn giao thông đường bộ",
+    "loai_van_ban": "Luật",
+    "linh_vuc": "giao_thong",
+    "ngay_ban_hanh": "2024-06-27",
+    "ngay_hieu_luc": "2025-01-01",
+    "trang_thai": "con_hieu_luc",
+    "van_ban_thay_the": "",
+    "source_url": "https://chinhphu.vn/?pageid=27160&docid=211194&classid=1&orggroupid=1",
+    "pdf_urls": [
+      "https://datafiles.chinhphu.vn/cpp/files/vbpq/2024/9/36-2024-qh15.pdf",
+      "https://datafiles.chinhphu.vn/cpp/files/vbpq/2024/9/36-2024-qh15_tiep.pdf"
+    ],
+    "pdf_pages": 82,
+    "char_count": 163099,
+    "sha256": "77193cb6f59ec5b9cd29aee7f27d135c7b01d37898832d139315cded6badc80e"
+  },
+  {
+    "filename": "nd_168_2024_nd_cp.txt",
+    "so_hieu": "168/2024/NĐ-CP",
+    "ten_van_ban": "Nghị định quy định xử phạt vi phạm hành chính về trật tự, an toàn giao thông trong lĩnh vực giao thông đường bộ; trừ điểm, phục hồi điểm giấy phép lái xe",
+    "loai_van_ban": "Nghị định",
+    "linh_vuc": "giao_thong",
+    "ngay_ban_hanh": "2024-12-26",
+    "ngay_hieu_luc": "2025-01-01",
+    "trang_thai": "con_hieu_luc",
+    "van_ban_thay_the": "",
+    "source_url": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-168-2024-nd-cp-43733.htm",
+    "pdf_urls": [
+      "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2024/12/43733/54010-1-202575-76168-2024-nd-cp.pdf",
+      "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2024/12/43733/54013-1-202577-78168-2024-nd-cp.pdf"
+    ],
+    "pdf_pages": 129,
+    "char_count": 231493,
+    "sha256": "4cfb0543f269f889fb3688bc572bc275d5c16b6c4bc2d483bec1971e51431646"
+  },
+  {
+    "filename": "nd_151_2024_nd_cp.txt",
+    "so_hieu": "151/2024/NĐ-CP",
+    "ten_van_ban": "Nghị định quy định chi tiết một số điều và biện pháp thi hành Luật Trật tự, an toàn giao thông đường bộ",
+    "loai_van_ban": "Nghị định",
+    "linh_vuc": "giao_thong",
+    "ngay_ban_hanh": "2024-11-15",
+    "ngay_hieu_luc": "2025-01-01",
+    "trang_thai": "con_hieu_luc",
+    "van_ban_thay_the": "",
+    "source_url": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-151-2024-nd-cp-43411.htm",
+    "pdf_urls": [
+      "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2024/11/43411/53258-1-20241379-1380151-2024-nd-cp.pdf"
+    ],
+    "pdf_pages": 59,
+    "char_count": 108293,
+    "sha256": "90d4fa016e9abacb95e9d0cd187aa688223bc0f2e52a15fbb2e57188a8839ec4"
+  },
+  {
+    "filename": "nd_100_2019_nd_cp.txt",
+    "so_hieu": "100/2019/NĐ-CP",
+    "ten_van_ban": "Nghị định quy định xử phạt vi phạm hành chính trong lĩnh vực giao thông đường bộ và đường sắt",
+    "loai_van_ban": "Nghị định",
+    "linh_vuc": "giao_thong",
+    "ngay_ban_hanh": "2019-12-30",
+    "ngay_hieu_luc": "2020-01-01",
+    "trang_thai": "het_hieu_luc",
+    "van_ban_thay_the": "168/2024/NĐ-CP",
+    "source_url": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-100-2019-nd-cp-30341.htm",
+    "pdf_urls": [
+      "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2019/12/30341/29262-1-202021-22100-2019-nd-cp.pdf",
+      "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2019/12/30341/29265-1-202023-24100-2019-nd-cp.pdf"
+    ],
+    "pdf_pages": 183,
+    "char_count": 302396,
+    "sha256": "c8102905bb4076a3de130454c8cb54a1d7dc5615e4370322004f2a20297ed2e3"
+  }
+]

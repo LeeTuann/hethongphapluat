@@ -2,11 +2,43 @@ import {
   ChatResponse,
   ChunkItem,
   CompareResponse,
+  DocumentImportUrlPayload,
   DocumentInfo,
   HealthInfo,
   SearchMode,
   TrangThaiHieuLuc,
 } from './types';
+
+const ADMIN_KEY_STORAGE = 'vn_legal_admin_key';
+
+export function getStoredAdminKey(): string {
+  try {
+    return sessionStorage.getItem(ADMIN_KEY_STORAGE) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredAdminKey(key: string): void {
+  try {
+    if (key.trim()) {
+      sessionStorage.setItem(ADMIN_KEY_STORAGE, key.trim());
+    } else {
+      sessionStorage.removeItem(ADMIN_KEY_STORAGE);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function buildAdminHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra ?? {}) };
+  const adminKey = getStoredAdminKey().trim();
+  if (adminKey) {
+    headers['X-Admin-Key'] = adminKey;
+  }
+  return headers;
+}
 
 async function handleJson<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -31,13 +63,40 @@ export async function fetchDocuments(): Promise<DocumentInfo[]> {
 }
 
 export async function seedSampleDocuments(): Promise<DocumentInfo[]> {
-  return handleJson(await fetch('/api/documents/seed-sample', { method: 'POST' }));
+  return handleJson(
+    await fetch('/api/documents/seed-sample', {
+      method: 'POST',
+      headers: buildAdminHeaders(),
+    })
+  );
+}
+
+export async function seedOfficialCorpus(): Promise<DocumentInfo[]> {
+  return handleJson(
+    await fetch('/api/documents/seed-corpus', {
+      method: 'POST',
+      headers: buildAdminHeaders(),
+    })
+  );
+}
+
+export async function importDocumentFromUrl(
+  payload: DocumentImportUrlPayload
+): Promise<DocumentInfo> {
+  return handleJson(
+    await fetch('/api/documents/import-url', {
+      method: 'POST',
+      headers: buildAdminHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload),
+    })
+  );
 }
 
 export async function uploadDocument(formData: FormData): Promise<DocumentInfo> {
   return handleJson(
     await fetch('/api/documents/upload', {
       method: 'POST',
+      headers: buildAdminHeaders(),
       body: formData,
     })
   );
@@ -51,14 +110,19 @@ export async function updateDocumentStatus(
   return handleJson(
     await fetch(`/api/documents/${docId}/status`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: buildAdminHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ trang_thai, van_ban_thay_the }),
     })
   );
 }
 
 export async function deleteDocument(docId: string): Promise<void> {
-  await handleJson(await fetch(`/api/documents/${docId}`, { method: 'DELETE' }));
+  await handleJson(
+    await fetch(`/api/documents/${docId}`, {
+      method: 'DELETE',
+      headers: buildAdminHeaders(),
+    })
+  );
 }
 
 export async function fetchDocumentChunks(

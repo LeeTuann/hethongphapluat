@@ -1,11 +1,13 @@
 import secrets
 import sqlite3
 
+import httpx
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 
 from app.schemas import (
     ChunkItem,
     DocumentCreateMeta,
+    DocumentImportUrlRequest,
     DocumentInfo,
     DocumentStatusUpdate,
     TrangThaiHieuLuc,
@@ -44,6 +46,42 @@ def list_documents(request: Request) -> list[DocumentInfo]:
 )
 def seed_sample_documents(request: Request) -> list[DocumentInfo]:
     return request.app.state.pipeline.seed_sample_documents()
+
+
+@router.post(
+    "/seed-corpus",
+    response_model=list[DocumentInfo],
+    dependencies=[Depends(verify_admin_key)],
+)
+def seed_official_corpus(request: Request) -> list[DocumentInfo]:
+    try:
+        return request.app.state.pipeline.seed_official_corpus()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post(
+    "/import-url",
+    response_model=DocumentInfo,
+    dependencies=[Depends(verify_admin_key)],
+)
+def import_document_from_url(
+    payload: DocumentImportUrlRequest, request: Request
+) -> DocumentInfo:
+    try:
+        return request.app.state.pipeline.import_from_url(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Văn bản có số hiệu này đã tồn tại trong kho. Hãy bật tùy chọn 'Ghi đè nếu số hiệu đã tồn tại'.",
+        ) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Không thể kết nối hoặc tải dữ liệu từ cổng pháp luật chính thống: {exc}",
+        ) from exc
 
 
 @router.post(

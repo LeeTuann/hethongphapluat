@@ -1,13 +1,47 @@
 import { FormEvent, useState } from 'react';
-import { Database, Eye, Loader2, Trash2, UploadCloud } from 'lucide-react';
+import {
+  BookOpen,
+  Database,
+  Eye,
+  Globe,
+  KeyRound,
+  Loader2,
+  Trash2,
+  UploadCloud,
+} from 'lucide-react';
 import {
   deleteDocument,
   fetchDocumentChunks,
+  getStoredAdminKey,
+  importDocumentFromUrl,
+  seedOfficialCorpus,
   seedSampleDocuments,
+  setStoredAdminKey,
   updateDocumentStatus,
   uploadDocument,
 } from '../api';
 import { ChunkItem, DocumentInfo, TrangThaiHieuLuc } from '../types';
+
+const OFFICIAL_URL_PRESETS = [
+  {
+    label: 'Luật 36/2024/QH15',
+    url: 'https://chinhphu.vn/?pageid=27160&docid=211194&classid=1&orggroupid=1',
+    soHieu: '36/2024/QH15',
+    loai: 'Luật',
+  },
+  {
+    label: 'NĐ 168/2024/NĐ-CP',
+    url: 'https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-168-2024-nd-cp-43733.htm',
+    soHieu: '168/2024/NĐ-CP',
+    loai: 'Nghị định',
+  },
+  {
+    label: 'NĐ 151/2024/NĐ-CP',
+    url: 'https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-151-2024-nd-cp-43411.htm',
+    soHieu: '151/2024/NĐ-CP',
+    loai: 'Nghị định',
+  },
+];
 
 interface DocumentsViewProps {
   documents: DocumentInfo[];
@@ -16,9 +50,20 @@ interface DocumentsViewProps {
 
 export function DocumentsView({ documents, onRefresh }: DocumentsViewProps) {
   const [seeding, setSeeding] = useState(false);
+  const [seedingCorpus, setSeedingCorpus] = useState(false);
+  const [importingUrl, setImportingUrl] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+
+  const [adminKey, setAdminKey] = useState(() => getStoredAdminKey());
+
+  const [importUrl, setImportUrl] = useState('');
+  const [urlSoHieu, setUrlSoHieu] = useState('');
+  const [urlTenVanBan, setUrlTenVanBan] = useState('');
+  const [urlLoaiVanBan, setUrlLoaiVanBan] = useState('');
+  const [urlTrangThai, setUrlTrangThai] = useState<TrangThaiHieuLuc>('con_hieu_luc');
+  const [urlReplaceExisting, setUrlReplaceExisting] = useState(true);
 
   const [file, setFile] = useState<File | null>(null);
   const [soHieu, setSoHieu] = useState('');
@@ -26,11 +71,16 @@ export function DocumentsView({ documents, onRefresh }: DocumentsViewProps) {
   const [loaiVanBan, setLoaiVanBan] = useState('Nghị định');
   const [linhVuc, setLinhVuc] = useState('giao_thong');
   const [trangThai, setTrangThai] = useState<TrangThaiHieuLuc>('con_hieu_luc');
-  const [sourceUrl, setSourceUrl] = useState('https://vbpl.vn');
+  const [sourceUrl, setSourceUrl] = useState('https://congbao.chinhphu.vn');
 
   const [inspectDoc, setInspectDoc] = useState<DocumentInfo | null>(null);
   const [inspectStrategy, setInspectStrategy] = useState<'structure' | 'fixed'>('structure');
   const [chunks, setChunks] = useState<ChunkItem[]>([]);
+
+  function handleAdminKeyChange(value: string) {
+    setAdminKey(value);
+    setStoredAdminKey(value);
+  }
 
   async function handleSeed() {
     setSeeding(true);
@@ -39,11 +89,64 @@ export function DocumentsView({ documents, onRefresh }: DocumentsViewProps) {
     try {
       const seeded = await seedSampleDocuments();
       await onRefresh();
-      setMessage(`Đã nạp thành công ${seeded.length} văn bản mẫu (168/2024 còn hiệu lực & 100/2019 hết hiệu lực).`);
+      setMessage(
+        `Đã nạp thành công ${seeded.length} văn bản mẫu (168/2024 còn hiệu lực & 100/2019 hết hiệu lực).`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lỗi nạp dữ liệu mẫu.');
     } finally {
       setSeeding(false);
+    }
+  }
+
+  async function handleSeedCorpus() {
+    setSeedingCorpus(true);
+    setError('');
+    setMessage('');
+    try {
+      const seeded = await seedOfficialCorpus();
+      await onRefresh();
+      setMessage(
+        `Đã nạp thành công ${seeded.length} văn bản pháp luật toàn văn từ Công báo Chính phủ (36/2024, 168/2024, 151/2024 & 100/2019 hết hiệu lực).`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Lỗi nạp bộ văn bản pháp luật thực tế.');
+    } finally {
+      setSeedingCorpus(false);
+    }
+  }
+
+  async function handleImportUrl(e: FormEvent) {
+    e.preventDefault();
+    if (!importUrl.trim()) {
+      setError('Vui lòng dán URL văn bản từ cổng pháp luật chính thống.');
+      return;
+    }
+    setImportingUrl(true);
+    setError('');
+    setMessage('');
+    try {
+      const doc = await importDocumentFromUrl({
+        url: importUrl.trim(),
+        so_hieu: urlSoHieu.trim(),
+        ten_van_ban: urlTenVanBan.trim(),
+        loai_van_ban: urlLoaiVanBan.trim(),
+        linh_vuc: linhVuc.trim() || 'giao_thong',
+        trang_thai: urlTrangThai,
+        replace_existing: urlReplaceExisting,
+      });
+      await onRefresh();
+      setImportUrl('');
+      setUrlSoHieu('');
+      setUrlTenVanBan('');
+      setUrlLoaiVanBan('');
+      setMessage(
+        `Đã tải từ cổng chính thống & nạp "${doc.so_hieu}" (${doc.structure_chunk_count} structure chunks / ${doc.fixed_chunk_count} fixed chunks).`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Lỗi tải văn bản từ URL.');
+    } finally {
+      setImportingUrl(false);
     }
   }
 
@@ -111,25 +214,55 @@ export function DocumentsView({ documents, onRefresh }: DocumentsViewProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div>
-          <h2 className="text-sm font-semibold text-slate-900">
-            Quản trị Kho văn bản Pháp luật & Trạng thái hiệu lực
-          </h2>
-          <p className="mt-1 text-xs text-slate-500">
-            Hỗ trợ tải file <code>.docx</code>, <code>.pdf</code> (text-based), <code>.txt</code>,{' '}
-            <code>.md</code> và tự động cắt song song cả 2 chiến lược <em>structure</em> / <em>fixed</em>.
-          </p>
+      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Quản trị Kho văn bản Pháp luật & Trạng thái hiệu lực
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Hỗ trợ nhập trực tiếp từ cổng chính thống (<code>congbao.chinhphu.vn</code>,{' '}
+              <code>chinhphu.vn</code>, <code>vbpl.vn</code>), nạp bộ luật toàn văn hoặc tải file{' '}
+              <code>.docx</code>, <code>.pdf</code>, <code>.txt</code>, <code>.md</code>.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleSeed()}
+              disabled={seeding || seedingCorpus}
+              className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+            >
+              {seeding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Database className="h-4 w-4" />}
+              Nạp mẫu nhanh (2 trích đoạn)
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSeedCorpus()}
+              disabled={seeding || seedingCorpus}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {seedingCorpus ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <BookOpen className="h-4 w-4" />
+              )}
+              Nạp bộ luật thực tế (4 văn bản Công báo CP)
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={() => void handleSeed()}
-          disabled={seeding}
-          className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-        >
-          {seeding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Database className="h-4 w-4" />}
-          Nạp bộ dữ liệu mẫu
-        </button>
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+          <KeyRound className="h-3.5 w-3.5 text-slate-400" />
+          <label className="text-xs font-medium text-slate-600">X-Admin-Key (tùy chọn):</label>
+          <input
+            type="password"
+            value={adminKey}
+            onChange={(e) => handleAdminKeyChange(e.target.value)}
+            placeholder="Chỉ cần nhập nếu backend bật ADMIN_API_KEY"
+            className="w-72 max-w-full rounded-lg border border-slate-300 px-2.5 py-1 text-xs focus:border-blue-500 focus:outline-none"
+          />
+          <span className="text-[11px] text-slate-400">Lưu tạm trong phiên trình duyệt (sessionStorage)</span>
+        </div>
       </div>
 
       {error && (
@@ -142,6 +275,133 @@ export function DocumentsView({ documents, onRefresh }: DocumentsViewProps) {
           {message}
         </div>
       )}
+
+      {/* Nhập trực tiếp từ URL cổng pháp luật chính thống */}
+      <form
+        onSubmit={(e) => void handleImportUrl(e)}
+        className="space-y-4 rounded-2xl border border-blue-200 bg-blue-50/40 p-5 shadow-sm"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Globe className="h-4 w-4 text-blue-700" />
+            <h3 className="text-sm font-semibold text-slate-900">
+              Nhập trực tiếp từ URL cổng pháp luật chính thống
+            </h3>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-slate-500">Điền nhanh:</span>
+            {OFFICIAL_URL_PRESETS.map((preset) => (
+              <button
+                key={preset.soHieu}
+                type="button"
+                onClick={() => {
+                  setImportUrl(preset.url);
+                  setUrlSoHieu(preset.soHieu);
+                  setUrlLoaiVanBan(preset.loai);
+                }}
+                className="rounded-full border border-blue-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-100"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+          <div className="lg:col-span-3">
+            <label className="mb-1 block text-xs font-medium text-slate-700">
+              URL văn bản chính thống (congbao.chinhphu.vn / chinhphu.vn / vanban.chinhphu.vn / vbpl.vn) *
+            </label>
+            <input
+              type="url"
+              value={importUrl}
+              onChange={(e) => setImportUrl(e.target.value)}
+              placeholder="https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-168-2024-nd-cp-43733.htm"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700">
+              Số hiệu (để trống để tự nhận diện)
+            </label>
+            <input
+              type="text"
+              value={urlSoHieu}
+              onChange={(e) => setUrlSoHieu(e.target.value)}
+              placeholder="Tự động từ trang nguồn"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+            />
+          </div>
+          <div className="lg:col-span-2">
+            <label className="mb-1 block text-xs font-medium text-slate-700">
+              Tên văn bản (để trống để tự nhận diện)
+            </label>
+            <input
+              type="text"
+              value={urlTenVanBan}
+              onChange={(e) => setUrlTenVanBan(e.target.value)}
+              placeholder="Tự động trích xuất tiêu đề / trích yếu"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700">Loại văn bản</label>
+            <select
+              value={urlLoaiVanBan}
+              onChange={(e) => setUrlLoaiVanBan(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="">Tự động nhận diện</option>
+              <option value="Luật">Luật / Bộ luật</option>
+              <option value="Nghị định">Nghị định</option>
+              <option value="Thông tư">Thông tư</option>
+              <option value="Quyết định">Quyết định</option>
+              <option value="Nghị quyết">Nghị quyết</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700">Trạng thái hiệu lực</label>
+            <select
+              value={urlTrangThai}
+              onChange={(e) => setUrlTrangThai(e.target.value as TrangThaiHieuLuc)}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="con_hieu_luc">Còn hiệu lực</option>
+              <option value="het_hieu_luc">Hết hiệu lực</option>
+              <option value="sua_doi">Đã sửa đổi / bổ sung</option>
+            </select>
+          </div>
+          <div className="flex items-end">
+            <label className="flex cursor-pointer items-center gap-2 pb-2 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={urlReplaceExisting}
+                onChange={(e) => setUrlReplaceExisting(e.target.checked)}
+                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+              />
+              Ghi đè nếu số hiệu đã tồn tại
+            </label>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="submit"
+            disabled={importingUrl}
+            className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+          >
+            {importingUrl ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Globe className="h-4 w-4" />
+            )}
+            Tải từ URL & Đánh chỉ mục
+          </button>
+          <span className="text-[11px] text-slate-500">
+            Hệ thống chặn URL ngoài tên miền chính thống Nhà nước (chống SSRF & bảo vệ bản quyền).
+          </span>
+        </div>
+      </form>
 
       {/* Form upload */}
       <form

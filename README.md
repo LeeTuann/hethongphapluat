@@ -148,6 +148,8 @@ Do RTX 3050 Ti có **4GB VRAM**, không nên nạp đồng thời cả `BAAI/bge
 | `GET` | `/api/health` | Kiểm tra trạng thái backend, provider & số văn bản/chunks |
 | `GET` | `/api/documents` | Liệt kê văn bản trong kho |
 | `POST` | `/api/documents/seed-sample` | Nạp nhanh 2 trích đoạn mẫu kiểm thử (`168/2024` & `100/2019`) |
+| `POST` | `/api/documents/seed-corpus` | Nạp trọn bộ 4 văn bản toàn văn chính thống từ `data/raw/corpus/` |
+| `POST` | `/api/documents/import-url` | Tải & đánh chỉ mục trực tiếp từ URL chính thống (`congbao.chinhphu.vn`, `chinhphu.vn`, `vbpl.vn`) |
 | `POST` | `/api/documents/upload` | Tải lên file `.docx`/`.pdf`/`.txt`/`.md` kèm metadata pháp lý |
 | `GET` | `/api/documents/{doc_id}/chunks?strategy=structure\|fixed` | Xem trước các đoạn văn bản đã cắt |
 | `PATCH` | `/api/documents/{doc_id}/status` | Đổi trạng thái `con_hieu_luc` / `het_hieu_luc` / `sua_doi` |
@@ -159,11 +161,14 @@ Do RTX 3050 Ti có **4GB VRAM**, không nên nạp đồng thời cả `BAAI/bge
 
 ## 7. Dữ liệu thật, Kiểm thử & Thực nghiệm Ablation Study
 
-### Lưu ý về dữ liệu mẫu trong `data/raw/`
-Hai file `mau_nd_168_2024_gtdb.txt` và `mau_nd_100_2019_gtdb.txt` là **trích đoạn mẫu mô phỏng cấu trúc pháp lý** phục vụ kiểm thử kỹ thuật. Khi làm thực nghiệm chính thức cho báo cáo, nhóm hãy:
-1. Tải toàn văn chính thống (DOCX/HTML/PDF text-based) từ [vbpl.vn](https://vbpl.vn) hoặc `vanban.chinhphu.vn` (khuyến nghị cụm *Luật TTATGTĐB 36/2024/QH15 + Nghị định 168/2024/NĐ-CP + Nghị định 151/2024/NĐ-CP*).
-2. Không cào dữ liệu (scraping) từ các trang thương mại có bản quyền biên tập.
-3. Mở rộng `data/eval/golden_dataset.sample.json` lên **60–80 câu hỏi có gán nhãn** phủ đủ 6 nhóm: tra cứu trực tiếp, paraphrase đời thường, tình huống đa điều khoản, bảng biểu, lọc hiệu lực và ngoài phạm vi.
+### 2 cách nạp văn bản pháp luật chính thống
+1. **Cách 1 — Nhập trực tiếp từ URL cổng pháp luật chính thống:** Trong tab **Quản trị Văn bản** (hoặc gọi `POST /api/documents/import-url`), dán link từ `congbao.chinhphu.vn`, `vanban.chinhphu.vn`, `chinhphu.vn`, `vbpl.vn` hoặc `quochoi.vn`. Hệ thống tự động kiểm tra allowlist chống SSRF/chặn trang thương mại (`BR-legal-rag-007`), bóc metadata + toàn văn HTML (giữ bảng Markdown) hoặc ghép nối tệp PDF/DOCX điện tử đính kèm.
+2. **Cách 2 — Bộ 4 văn bản Giao thông đường bộ toàn văn (`data/raw/corpus/`):** Đã tải từ Công báo Chính phủ & Cổng TTĐT Chính phủ (`36/2024/QH15`, `168/2024/NĐ-CP`, `151/2024/NĐ-CP` và `100/2019/NĐ-CP` hết hiệu lực). Bấm nút **Nạp bộ luật thực tế (4 văn bản Công báo CP)** trên giao diện (hoặc `POST /api/documents/seed-corpus`), hoặc chạy lại script cập nhật:
+   ```powershell
+   backend\.venv\Scripts\python.exe backend\scripts\fetch_official_corpus.py
+   ```
+
+> **Lưu ý:** Hai file `data/raw/mau_nd_168_2024_gtdb.txt` và `data/raw/mau_nd_100_2019_gtdb.txt` vẫn được giữ riêng cho `/api/documents/seed-sample` và `pytest` / `eval/run_ablation.py` chạy nhanh offline. Không cào dữ liệu (scraping) từ các trang thương mại có bản quyền biên tập (`thuvienphapluat.vn`, `luatvietnam.vn`). Mở rộng `data/eval/golden_dataset.sample.json` lên **60–80 câu hỏi có gán nhãn** khi hoàn thiện báo cáo.
 
 ### Chạy kiểm thử tự động (pytest)
 ```powershell

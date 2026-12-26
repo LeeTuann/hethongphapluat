@@ -12,6 +12,19 @@ export interface HealthInfo {
   fixed_chunk_count: number;
 }
 
+export interface DocumentImportUrlPayload {
+  url: string;
+  so_hieu?: string;
+  ten_van_ban?: string;
+  loai_van_ban?: string;
+  linh_vuc?: string;
+  ngay_ban_hanh?: string;
+  ngay_hieu_luc?: string;
+  trang_thai?: TrangThaiHieuLuc;
+  van_ban_thay_the?: string;
+  replace_existing?: boolean;
+}
+
 export interface DocumentInfo {
   doc_id: string;
   so_hieu: string;

@@ -337,3 +337,164 @@ def test_retry_recovers_from_transient_429():
     result = call_with_retry(flaky, max_retries=3, base_delay=0.01, label="test_flaky")
     assert result == "ok"
     assert state["attempts"] == 3
+
+
+def test_url_importer_allowlist_blocks_untrusted_and_ssrf_urls():
+    import pytest
+    from app.rag.url_importer import validate_official_legal_url
+
+    # Hợp lệ: cổng thông tin pháp luật chính thống của Nhà nước
+    assert validate_official_legal_url("https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-168-2024-nd-cp-43733.htm")
+    assert validate_official_legal_url("https://vanban.chinhphu.vn/?pageid=27160&docid=212167")
+    assert validate_official_legal_url("https://datafiles.chinhphu.vn/cpp/files/vbpq/2024/9/36-2024-qh15.pdf")
+    assert validate_official_legal_url("https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=1")
+
+    # Bị chặn: thương mại, SSRF IP, scheme sai
+    for bad in (
+        "https://thuvienphapluat.vn/van-ban/giao-thong/nghi-dinh-168.aspx",
+        "https://luatvietnam.vn/giao-thong/nghi-dinh-168.html",
+        "http://127.0.0.1:8000/api/health",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://10.0.0.1/internal.pdf",
+        "ftp://vbpl.vn/file.pdf",
+        "https://vbpl.vn.evil.com/phish",
+    ):
+        with pytest.raises(ValueError, match="BR-legal-rag-007"):
+            validate_official_legal_url(bad)
+
+
+def test_url_importer_parses_official_html_with_table_and_metadata(tmp_path: Path, monkeypatch):
+    import app.rag.url_importer as url_importer
+
+    sample_html = """
+    <html>
+      <head><title>Nghị định số 99/2025/NĐ-CP thử nghiệm | Cổng TTĐT</title></head>
+      <body>
+        <span class="child-value">99/2025/NĐ-CP</span>
+        <h1 class="title">Ban hành: 01/02/2025 - Hiệu lực: 15/03/2025 Nghị định số 99/2025/NĐ-CP về quy định mẫu thử nghiệm giao thông</h1>
+        <div class="toanvancontent">
+          <p>Chương I</p>
+          <p>QUY ĐỊNH CHUNG</p>
+          <p>Điều 1. Phạm vi điều chỉnh</p>
+          <p>1. Nghị định này quy định mẫu thử nghiệm về trật tự, an toàn giao thông đường bộ nhằm kiểm thử bộ phân tích HTML chính thống có giữ nguyên cấu trúc Chương, Điều, Khoản và bảng biểu mức phạt.</p>
+          <p>Điều 2. Mức phạt hành vi vi phạm quy tắc giao thông đường bộ</p>
+          <p>1. Người điều khiển xe mô tô, xe gắn máy không chấp hành hiệu lệnh của đèn tín hiệu giao thông bị xử phạt hành chính theo mức quy định trong bảng tổng hợp chi tiết dưới đây để đảm bảo tính răn đe.</p>
+          <table>
+            <tr><th>Hành vi vi phạm</th><th>Mức phạt tiền</th></tr>
+            <tr><td>Không chấp hành tín hiệu đèn giao thông</td><td>4.000.000 - 6.000.000 đồng</td></tr>
+          </table>
+          <p>2. Trường hợp tái phạm nhiều lần hoặc gây tai nạn giao thông nghiêm trọng sẽ áp dụng mức phạt bổ sung và trừ điểm giấy phép lái xe theo đúng quy định hiện hành của pháp luật Việt Nam.</p>
+        </div>
+      </body>
+    </html>
+    """.encode("utf-8")
+
+    class FakeStreamResponse:
+        status_code = 200
+        headers = {"content-type": "text/html; charset=utf-8"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def raise_for_status(self):
+            return None
+
+        def iter_bytes(self):
+            yield sample_html
+
+    class FakeClient:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def stream(self, method: str, url: str):
+            assert method == "GET"
+            return FakeStreamResponse()
+
+    monkeypatch.setattr(url_importer, "_create_http_client", lambda: FakeClient())
+
+    app = create_app()
+    with TestClient(app) as client:
+        pipeline = app.state.pipeline
+        orig_db = pipeline.store.db_path
+        orig_embed = pipeline.embedder
+        try:
+            from app.rag.embeddings import EmbeddingService
+
+            pipeline.store.db_path = tmp_path / "url_import.db"
+            pipeline.store._init_schema()
+            pipeline.embedder = EmbeddingService(
+                Settings(vector_backend="memory", embedding_provider="local_hash")
+            )
+            pipeline.retriever.embedder = pipeline.embedder
+            pipeline.reload_index()
+
+            # Domain không nằm trong allowlist bị từ chối HTTP 400
+            r_bad = client.post(
+                "/api/documents/import-url",
+                json={"url": "https://thuvienphapluat.vn/van-ban/abc.aspx"},
+            )
+            assert r_bad.status_code == 400
+            assert "BR-legal-rag-007" in r_bad.json()["detail"]
+
+            # HTML chính thống tự bóc so_hieu, ten_van_ban, ngày ban hành/hiệu lực & bảng Markdown
+            r_ok = client.post(
+                "/api/documents/import-url",
+                json={
+                    "url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=999999",
+                    "replace_existing": True,
+                },
+            )
+            assert r_ok.status_code == 200
+            doc = r_ok.json()
+            assert doc["so_hieu"] == "99/2025/NĐ-CP"
+            assert doc["ngay_ban_hanh"] == "2025-02-01"
+            assert doc["ngay_hieu_luc"] == "2025-03-15"
+            assert doc["structure_chunk_count"] >= 2
+
+            chunks = client.get(f"/api/documents/{doc['doc_id']}/chunks?strategy=structure").json()
+            assert any(c["is_table"] and "| Hành vi vi phạm | Mức phạt tiền |" in c["content"] for c in chunks)
+        finally:
+            pipeline.store.db_path = orig_db
+            pipeline.embedder = orig_embed
+            pipeline.retriever.embedder = orig_embed
+            pipeline.reload_index()
+
+
+def test_official_corpus_files_exist_and_chunk_cleanly():
+    import json
+    import re
+    from app.config import PROJECT_ROOT
+
+    corpus_dir = PROJECT_ROOT / "data" / "raw" / "corpus"
+    manifest_path = corpus_dir / "manifest.json"
+    assert manifest_path.exists()
+    entries = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert len(entries) == 4
+
+    so_hieu_set = {e["so_hieu"] for e in entries}
+    assert {"36/2024/QH15", "168/2024/NĐ-CP", "151/2024/NĐ-CP", "100/2019/NĐ-CP"} == so_hieu_set
+
+    for entry in entries:
+        fpath = corpus_dir / entry["filename"]
+        assert fpath.exists()
+        text = fpath.read_text(encoding="utf-8")
+        assert len(text) > 20_000
+        # Header Công báo có số trang thay đổi đã được lọc sạch
+        assert re.search(r"(?im)^\s*(?:\d+\s+)?CÔNG\s+BÁO\s*/\s*Số\s+", text) is None
+        meta = DocumentCreateMeta(
+            so_hieu=entry["so_hieu"],
+            ten_van_ban=entry["ten_van_ban"],
+            loai_van_ban=entry["loai_van_ban"],
+            linh_vuc=entry["linh_vuc"],
+            trang_thai=entry["trang_thai"],
+            source_url=entry["source_url"],
+        )
+        chunks = legal_structure_chunk(text, f"doc_{entry['filename']}", meta)
+        unique_dieu = {c.dieu for c in chunks if c.dieu}
+        assert len(unique_dieu) >= 20, f"{entry['so_hieu']} chỉ tách được {len(unique_dieu)} Điều"

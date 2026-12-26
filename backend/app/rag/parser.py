@@ -10,6 +10,10 @@ _PAGE_NUMBER_RE = re.compile(
     r"^\s*(?:trang\s+\d+(?:\s*/\s*\d+)?|[-–—]?\s*\d+\s*[-–—]?|\d+\s*/\s*\d+)\s*$",
     re.IGNORECASE,
 )
+_CONG_BAO_HEADER_RE = re.compile(
+    r"^\s*(?:\d+\s+)?CÔNG\s+BÁO\s*/\s*Số\s+[^\n]+$",
+    re.IGNORECASE,
+)
 
 
 def _table_to_markdown(table) -> str:
@@ -71,7 +75,9 @@ def _clean_pdf_pages(raw_pages: list[str]) -> list[str]:
         kept = [
             line
             for line in lines
-            if not _PAGE_NUMBER_RE.match(line) and line not in repeating_headers
+            if not _PAGE_NUMBER_RE.match(line)
+            and not _CONG_BAO_HEADER_RE.match(line)
+            and line not in repeating_headers
         ]
         if kept:
             cleaned_pages.append("\n".join(kept))

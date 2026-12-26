@@ -78,7 +78,7 @@ class EmbeddingService:
             from google.genai import types
 
             vectors: list[list[float]] = []
-            batch_size = 50
+            batch_size = 100
             for start in range(0, len(texts), batch_size):
                 batch = texts[start : start + batch_size]
                 response = call_with_retry(

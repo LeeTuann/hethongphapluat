@@ -31,6 +31,19 @@ class DocumentStatusUpdate(BaseModel):
     van_ban_thay_the: str = ""
 
 
+class DocumentImportUrlRequest(BaseModel):
+    url: str = Field(..., min_length=10, max_length=2000)
+    so_hieu: str = ""
+    ten_van_ban: str = ""
+    loai_van_ban: str = ""
+    linh_vuc: str = "giao_thong"
+    ngay_ban_hanh: str = ""
+    ngay_hieu_luc: str = ""
+    trang_thai: TrangThaiHieuLuc = "con_hieu_luc"
+    van_ban_thay_the: str = ""
+    replace_existing: bool = False
+
+
 class ChunkItem(BaseModel):
     chunk_id: str
     doc_id: str
