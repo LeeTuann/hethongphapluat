@@ -70,14 +70,17 @@ class QueryAnalyzer:
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        self._client = None
-        if settings.llm_provider == "gemini" and settings.gemini_api_key:
-            try:
-                from google import genai
+        self._clients: list = []
+        self._active_key_idx = 0
+        if settings.query_decompose_use_llm and settings.llm_provider == "gemini":
+            api_keys = settings.get_gemini_api_keys()
+            if api_keys:
+                try:
+                    from google import genai
 
-                self._client = genai.Client(api_key=settings.gemini_api_key)
-            except Exception as exc:
-                logger.warning("Không khởi tạo được Gemini client cho QueryAnalyzer: %s", exc)
+                    self._clients = [genai.Client(api_key=key) for key in api_keys]
+                except Exception as exc:
+                    logger.warning("Không khởi tạo được Gemini client cho QueryAnalyzer: %s", exc)
 
     def is_scenario_query(self, query: str) -> bool:
         norm = f" {normalize_text(query)} "
@@ -120,35 +123,51 @@ class QueryAnalyzer:
         if not self.is_scenario_query(query):
             return False, [expand_legal_terms(query)]
 
-        if self._client is not None:
-            try:
-                from google.genai import types
+        if self.settings.query_decompose_use_llm and self._clients:
+            from google.genai import types
 
-                prompt = (
-                    "Bạn là chuyên gia phân tích tình huống pháp luật Việt Nam.\n"
-                    "Hãy tách tình huống sau thành 2-5 truy vấn con ngắn gọn, mỗi truy vấn tương ứng "
-                    "một hành vi/vấn đề pháp lý và sử dụng thuật ngữ chuẩn trong văn bản luật Việt Nam.\n"
-                    "Chỉ trả về JSON array các chuỗi, không thêm giải thích.\n\n"
-                    f"Tình huống: {query}"
-                )
-                resp = call_with_retry(
-                    lambda: self._client.models.generate_content(
-                        model=self.settings.gemini_model,
-                        contents=prompt,
-                        config=types.GenerateContentConfig(temperature=0.0),
-                    ),
-                    max_retries=self.settings.api_max_retries,
-                    base_delay=self.settings.api_retry_base_delay,
-                    label="gemini.query_decompose",
-                )
-                text = (resp.text or "").strip()
-                text = re.sub(r"^```(?:json)?|```$", "", text, flags=re.MULTILINE).strip()
-                parsed = json.loads(text)
-                if isinstance(parsed, list):
-                    cleaned = [str(x).strip() for x in parsed if str(x).strip()]
-                    if cleaned:
-                        return True, cleaned[:5]
-            except Exception as exc:
-                logger.warning("Gemini decompose lỗi (%s), chuyển sang heuristic.", exc)
+            prompt = (
+                "Bạn là chuyên gia phân tích tình huống pháp luật Việt Nam.\n"
+                "Hãy tách tình huống sau thành 2-5 truy vấn con ngắn gọn, mỗi truy vấn tương ứng "
+                "một hành vi/vấn đề pháp lý và sử dụng thuật ngữ chuẩn trong văn bản luật Việt Nam.\n"
+                "Chỉ trả về JSON array các chuỗi, không thêm giải thích.\n\n"
+                f"Tình huống: {query}"
+            )
+            models: list[str] = [self.settings.gemini_model]
+            fb = self.settings.gemini_fallback_model.strip()
+            if fb and fb not in models:
+                models.append(fb)
+
+            n_clients = len(self._clients)
+            for model_name in models:
+                for offset in range(n_clients):
+                    idx = (self._active_key_idx + offset) % n_clients
+                    client = self._clients[idx]
+                    try:
+                        resp = call_with_retry(
+                            lambda c=client, m=model_name: c.models.generate_content(
+                                model=m,
+                                contents=prompt,
+                                config=types.GenerateContentConfig(temperature=0.0),
+                            ),
+                            max_retries=1 if (n_clients > 1 or len(models) > 1) else self.settings.api_max_retries,
+                            base_delay=self.settings.api_retry_base_delay,
+                            label=f"gemini.query_decompose[{model_name}/key#{idx + 1}]",
+                        )
+                        self._active_key_idx = idx
+                        text = (resp.text or "").strip()
+                        text = re.sub(r"^```(?:json)?|```$", "", text, flags=re.MULTILINE).strip()
+                        parsed = json.loads(text)
+                        if isinstance(parsed, list):
+                            cleaned = [str(x).strip() for x in parsed if str(x).strip()]
+                            if cleaned:
+                                return True, cleaned[:5]
+                    except Exception as exc:
+                        logger.warning(
+                            "Gemini decompose lỗi (%s, key #%d: %s), thử phương án kế tiếp.",
+                            model_name,
+                            idx + 1,
+                            exc,
+                        )
 
         return True, self._heuristic_decompose(query)

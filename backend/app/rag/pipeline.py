@@ -292,8 +292,8 @@ class LegalRAGPipeline:
                 request.top_k,
             )
             citations = self._to_citations(chunks)
-            answer_text = await asyncio.to_thread(
-                self.llm.generate_answer, request.query, citations, [request.query]
+            answer_text, used_provider = await asyncio.to_thread(
+                self.llm.generate_answer_with_meta, request.query, citations, [request.query]
             )
             latency_ms = round((time.perf_counter() - start) * 1000, 2)
             resp = ChatResponse(
@@ -306,7 +306,7 @@ class LegalRAGPipeline:
                 citations=citations,
                 retrieved_chunks=chunks,
                 latency_ms=latency_ms,
-                llm_provider=self.llm.provider,
+                llm_provider=used_provider,
             )
             if log:
                 self.store.log_chat(
@@ -352,8 +352,8 @@ class LegalRAGPipeline:
         # Lọc các đoạn đủ ngưỡng tin cậy (giữ ít nhất top-1 đã qua ngưỡng)
         kept = [c for c in chunks if c.rerank_score >= threshold * 0.78] or chunks[:1]
         citations = self._to_citations(kept)
-        answer_text = await asyncio.to_thread(
-            self.llm.generate_answer, request.query, citations, sub_queries
+        answer_text, used_provider = await asyncio.to_thread(
+            self.llm.generate_answer_with_meta, request.query, citations, sub_queries
         )
         latency_ms = round((time.perf_counter() - start) * 1000, 2)
 
@@ -367,7 +367,7 @@ class LegalRAGPipeline:
             citations=citations,
             retrieved_chunks=kept,
             latency_ms=latency_ms,
-            llm_provider=self.llm.provider,
+            llm_provider=used_provider,
         )
         if log:
             self.store.log_chat(

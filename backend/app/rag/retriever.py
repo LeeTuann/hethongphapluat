@@ -58,7 +58,7 @@ class HybridRetriever:
                 if not client.collection_exists(settings.qdrant_collection):
                     client.create_collection(
                         collection_name=settings.qdrant_collection,
-                        vectors_config=VectorParams(size=settings.embedding_dim, distance=Distance.COSINE),
+                        vectors_config=VectorParams(size=self.embedder.dim, distance=Distance.COSINE),
                     )
                 self.qdrant = client
             except Exception as exc:
@@ -91,14 +91,18 @@ class HybridRetriever:
         newly_computed_ids: set[str] = set()
 
         if missing_chunks:
-            new_vecs = self.embedder.embed_texts([c.content for c in missing_chunks])
-            to_save: dict[str, list[float]] = {}
-            for chunk, vec in zip(missing_chunks, new_vecs):
-                cached[chunk.chunk_id] = vec
-                to_save[chunk.chunk_id] = vec
-                newly_computed_ids.add(chunk.chunk_id)
-            if self.store is not None and to_save:
-                self.store.save_chunk_embeddings(to_save, model_key, self.embedder.dim)
+            # Lưu cache SQLite ngay sau từng lô 100 chunks (checkpointing) để không mất tiến độ nếu gặp lỗi 429 giữa chừng
+            batch_size = 100
+            for start in range(0, len(missing_chunks), batch_size):
+                batch_chunks = missing_chunks[start : start + batch_size]
+                new_vecs = self.embedder.embed_texts([c.content for c in batch_chunks])
+                to_save: dict[str, list[float]] = {}
+                for chunk, vec in zip(batch_chunks, new_vecs):
+                    cached[chunk.chunk_id] = vec
+                    to_save[chunk.chunk_id] = vec
+                    newly_computed_ids.add(chunk.chunk_id)
+                if self.store is not None and to_save:
+                    self.store.save_chunk_embeddings(to_save, model_key, self.embedder.dim)
 
         return [cached[c.chunk_id] for c in chunks], newly_computed_ids
 

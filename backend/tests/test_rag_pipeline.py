@@ -547,3 +547,168 @@ def test_chunker_ignores_wrapped_inline_article_and_chapter_references():
 
     d49 = next(c for c in chunks if c.dieu == "Điều 49")
     assert d49.chuong == "Chương II - THẨM QUYỀN, THỦ TỤC XỬ PHẠT TRONG LĨNH VỰC GIAO THÔNG ĐƯỜNG BỘ"
+
+
+def test_local_onnx_embedding_produces_normalized_semantic_vectors():
+    import numpy as np
+    from app.rag.embeddings import EmbeddingService
+
+    svc = EmbeddingService(
+        Settings(
+            embedding_provider="local_onnx",
+            local_embedding_model="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+        )
+    )
+    assert svc.provider == "local_onnx"
+    assert svc.dim == 384
+
+    vecs = svc.embed_texts(
+        [
+            "Tôi đi xe máy vượt đèn đỏ bị phạt bao nhiêu tiền?",
+            "Người điều khiển xe mô tô không chấp hành hiệu lệnh của đèn tín hiệu giao thông bị phạt tiền.",
+            "Thủ tục ly hôn đơn phương và chia tài sản chung vợ chồng.",
+        ]
+    )
+    arr = [np.asarray(v, dtype=np.float32) for v in vecs]
+    for v in arr:
+        assert v.shape == (384,)
+        assert abs(float(np.linalg.norm(v)) - 1.0) < 1e-4
+
+    sim_same = float(np.dot(arr[0], arr[1]))
+    sim_diff = float(np.dot(arr[0], arr[2]))
+    assert sim_same > sim_diff, f"Kỳ vọng câu cùng nghĩa ({sim_same:.4f}) > khác lĩnh vực ({sim_diff:.4f})"
+
+
+def test_llm_fallback_chain_switches_to_groq_and_ollama_on_429(monkeypatch):
+    import app.rag.llm as llm_mod
+    from app.rag.llm import LLMService
+    from app.schemas import Citation
+
+    citation = Citation(
+        index=1,
+        chunk_id="c1",
+        so_hieu="168/2024/NĐ-CP",
+        ten_van_ban="Nghị định 168",
+        dieu="Điều 7",
+        khoan="Khoản 1",
+        trang_thai="con_hieu_luc",
+        source_url="https://congbao.chinhphu.vn",
+        excerpt="Phạt tiền từ 4.000.000 đồng đến 6.000.000 đồng.",
+        score=0.9,
+    )
+
+    class FailingGeminiModels:
+        def generate_content(self, **kwargs):
+            raise RuntimeError("429 RESOURCE_EXHAUSTED: quota exceeded")
+
+    class FailingGeminiClient:
+        models = FailingGeminiModels()
+
+    # 1. Gemini lỗi 429 -> tự động chuyển sang Groq
+    settings = Settings(
+        llm_provider="gemini",
+        gemini_api_key="",
+        groq_api_key="fake-groq-key",
+        openrouter_api_key="",
+        llm_fallback_order="groq,openrouter,ollama,mock",
+        api_retry_base_delay=0.0,
+    )
+    svc = LLMService(settings)
+    svc._gemini_clients = [FailingGeminiClient()]
+    monkeypatch.setattr(llm_mod, "_call_openai_compatible", lambda *a, **kw: "Trả lời từ Groq [Nguồn 1].")
+    text, used = svc.generate_answer_with_meta("Vượt đèn đỏ phạt bao nhiêu?", [citation], [])
+    assert "Groq" in text
+    assert used == "groq (fallback)"
+
+    # 2. Groq cũng lỗi -> tự động chuyển sang Ollama local
+    def fail_openai(*args, **kwargs):
+        raise RuntimeError("503 service unavailable")
+
+    monkeypatch.setattr(llm_mod, "_call_openai_compatible", fail_openai)
+    monkeypatch.setattr(llm_mod, "_call_ollama", lambda *a, **kw: "Trả lời từ Ollama local [Nguồn 1].")
+    text2, used2 = svc.generate_answer_with_meta("Vượt đèn đỏ phạt bao nhiêu?", [citation], [])
+    assert "Ollama" in text2
+    assert used2 == "ollama (fallback)"
+
+    # 3. Ollama cũng không chạy -> fallback an toàn về mock
+    def fail_ollama(*args, **kwargs):
+        raise ConnectionError("connection refused")
+
+    monkeypatch.setattr(llm_mod, "_call_ollama", fail_ollama)
+    text3, used3 = svc.generate_answer_with_meta("Vượt đèn đỏ phạt bao nhiêu?", [citation], [])
+    assert "168/2024/NĐ-CP" in text3
+    assert used3 == "mock (fallback)"
+
+
+def test_gemini_multi_key_rotation_recovers_on_second_key():
+    from app.rag.llm import LLMService
+    from app.schemas import Citation
+
+    citation = Citation(
+        index=1,
+        chunk_id="c1",
+        so_hieu="168/2024/NĐ-CP",
+        ten_van_ban="Nghị định 168",
+        dieu="Điều 7",
+        khoan="Khoản 1",
+        trang_thai="con_hieu_luc",
+        source_url="https://congbao.chinhphu.vn",
+        excerpt="Phạt tiền từ 4.000.000 đồng đến 6.000.000 đồng.",
+        score=0.9,
+    )
+
+    class FakeResp:
+        def __init__(self, txt: str) -> None:
+            self.text = txt
+
+    class FakeModels:
+        def __init__(self, should_fail: bool) -> None:
+            self.should_fail = should_fail
+
+        def generate_content(self, **kwargs):
+            if self.should_fail:
+                raise RuntimeError("429 RESOURCE_EXHAUSTED: key 1 depleted")
+            return FakeResp("Trả lời từ Gemini key 2 [Nguồn 1].")
+
+    class FakeClient:
+        def __init__(self, should_fail: bool) -> None:
+            self.models = FakeModels(should_fail)
+
+    settings = Settings(
+        llm_provider="gemini",
+        gemini_api_key="",
+        gemini_api_keys="key1,key2",
+        gemini_fallback_model="gemini-2.5-flash-lite",
+        api_retry_base_delay=0.0,
+    )
+    assert settings.get_gemini_api_keys() == ["key1", "key2"]
+
+    svc = LLMService(settings)
+    svc._gemini_clients = [FakeClient(should_fail=True), FakeClient(should_fail=False)]
+    text, used = svc.generate_answer_with_meta("Vượt đèn đỏ phạt bao nhiêu?", [citation], [])
+    assert "key 2" in text
+    assert used == "gemini"
+    assert svc._active_gemini_idx == 1
+
+
+def test_query_analyzer_skips_llm_when_decompose_disabled():
+    from app.rag.query_analyzer import QueryAnalyzer
+
+    called = {"count": 0}
+
+    class ForbiddenModels:
+        def generate_content(self, **kwargs):
+            called["count"] += 1
+            raise AssertionError("Không được gọi Gemini LLM khi QUERY_DECOMPOSE_USE_LLM=false")
+
+    class ForbiddenClient:
+        models = ForbiddenModels()
+
+    analyzer = QueryAnalyzer(Settings(llm_provider="gemini", query_decompose_use_llm=False))
+    analyzer._clients = [ForbiddenClient()]
+    is_scenario, sub_queries = analyzer.analyze(
+        "Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và uống rượu lái xe thì bị phạt thế nào?"
+    )
+    assert called["count"] == 0
+    assert is_scenario is True
+    assert len(sub_queries) >= 2

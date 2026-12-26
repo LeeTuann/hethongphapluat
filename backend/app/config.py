@@ -29,13 +29,26 @@ class Settings(BaseSettings):
     admin_api_key: str = ""
     max_upload_mb: int = 20
 
-    embedding_provider: Literal["local_hash", "gemini"] = "local_hash"
+    embedding_provider: Literal["local_hash", "local_onnx", "gemini"] = "local_hash"
     embedding_model: str = "gemini-embedding-001"
     embedding_dim: int = 768
+    local_embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    embedding_batch_delay: float = 0.0
 
-    llm_provider: Literal["mock", "gemini"] = "mock"
+    llm_provider: Literal["mock", "gemini", "groq", "openrouter", "ollama"] = "mock"
+    llm_fallback_order: str = "groq,openrouter,ollama,mock"
     gemini_api_key: str = ""
+    gemini_api_keys: str = ""
     gemini_model: str = "gemini-2.5-flash"
+    gemini_fallback_model: str = "gemini-2.5-flash-lite"
+    query_decompose_use_llm: bool = False
+
+    groq_api_key: str = ""
+    groq_model: str = "llama-3.3-70b-versatile"
+    openrouter_api_key: str = ""
+    openrouter_model: str = "meta-llama/llama-3.3-70b-instruct:free"
+    ollama_url: str = "http://localhost:11434"
+    ollama_model: str = "qwen2.5:3b"
 
     reranker_provider: Literal["lexical", "jina"] = "lexical"
     jina_api_key: str = ""
@@ -59,6 +72,23 @@ class Settings(BaseSettings):
 
     def get_cors_origins_list(self) -> list[str]:
         return [item.strip() for item in self.cors_origins.split(",") if item.strip()]
+
+    def get_gemini_api_keys(self) -> list[str]:
+        keys: list[str] = []
+        raw_items = [self.gemini_api_key, *self.gemini_api_keys.split(",")]
+        for item in raw_items:
+            cleaned = item.strip()
+            if cleaned and cleaned not in keys:
+                keys.append(cleaned)
+        return keys
+
+    def get_llm_fallback_order(self) -> list[str]:
+        order: list[str] = []
+        for item in self.llm_fallback_order.split(","):
+            cleaned = item.strip().lower()
+            if cleaned and cleaned not in order:
+                order.append(cleaned)
+        return order
 
 
 settings = Settings()

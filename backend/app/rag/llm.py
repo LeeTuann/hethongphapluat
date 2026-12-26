@@ -1,5 +1,7 @@
 import logging
 
+import httpx
+
 from app.config import Settings
 from app.rag.retry import call_with_retry
 from app.schemas import Citation
@@ -22,26 +24,95 @@ SYSTEM_PROMPT = (
     "5. Trình bày ngắn gọn, rõ ràng, dễ đối chiếu bằng tiếng Việt chuẩn."
 )
 
+GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
+OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
+
+
+def _call_openai_compatible(
+    url: str,
+    api_key: str,
+    model: str,
+    system_prompt: str,
+    user_prompt: str,
+    extra_headers: dict[str, str] | None = None,
+    timeout_seconds: float = 30.0,
+) -> str:
+    """Gọi endpoint chuẩn OpenAI Chat Completions (dùng chung cho Groq & OpenRouter miễn phí)."""
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    if extra_headers:
+        headers.update(extra_headers)
+    payload = {
+        "model": model,
+        "temperature": 0.1,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+    }
+    with httpx.Client(timeout=httpx.Timeout(timeout_seconds, connect=8.0)) as client:
+        resp = client.post(url, headers=headers, json=payload)
+        resp.raise_for_status()
+        data = resp.json()
+    choices = data.get("choices") or []
+    if not choices:
+        return ""
+    message = choices[0].get("message") or {}
+    return str(message.get("content") or "").strip()
+
+
+def _call_ollama(
+    ollama_url: str,
+    model: str,
+    system_prompt: str,
+    user_prompt: str,
+) -> str:
+    """Gọi Ollama chạy local tại máy (fail-fast khi cổng 11434 chưa bật)."""
+    endpoint = f"{ollama_url.rstrip('/')}/api/chat"
+    payload = {
+        "model": model,
+        "stream": False,
+        "options": {"temperature": 0.1},
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+    }
+    with httpx.Client(timeout=httpx.Timeout(45.0, connect=1.5)) as client:
+        resp = client.post(endpoint, json=payload)
+        resp.raise_for_status()
+        data = resp.json()
+    message = data.get("message") or {}
+    return str(message.get("content") or "").strip()
+
 
 class LLMService:
-    """Sinh câu trả lời kèm trích dẫn (Gemini API hoặc chế độ trích xuất cục bộ mock)."""
+    """
+    Sinh câu trả lời kèm trích dẫn với chuỗi dự phòng tự động miễn phí đa tầng:
+    Gemini (xoay nhiều key + fallback model lite) -> Groq -> OpenRouter -> Ollama local -> mock.
+    """
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.provider = settings.llm_provider
-        self._client = None
+        self.last_used_provider = settings.llm_provider
+        self._gemini_clients: list = []
+        self._active_gemini_idx = 0
 
-        if self.provider == "gemini" and settings.gemini_api_key:
+        gemini_keys = settings.get_gemini_api_keys()
+        if gemini_keys and (
+            self.provider == "gemini" or "gemini" in settings.get_llm_fallback_order()
+        ):
             try:
                 from google import genai
 
-                self._client = genai.Client(api_key=settings.gemini_api_key)
+                self._gemini_clients = [genai.Client(api_key=key) for key in gemini_keys]
             except Exception as exc:
-                logger.warning("Không khởi tạo được Gemini LLM client (%s), fallback mock.", exc)
-                self.provider = "mock"
+                logger.warning("Không khởi tạo được Gemini LLM client (%s).", exc)
         elif self.provider == "gemini":
-            logger.warning("Thiếu GEMINI_API_KEY cho LLM gemini, fallback mock.")
-            self.provider = "mock"
+            logger.warning("Thiếu GEMINI_API_KEY cho LLM gemini, sẽ chuyển sang chuỗi dự phòng.")
 
     def _build_context(self, citations: list[Citation]) -> str:
         blocks: list[str] = []
@@ -50,10 +121,24 @@ class LLMService:
             blocks.append(f"[Nguồn {c.index}] ({loc} | trạng thái: {c.trang_thai}):\n{c.excerpt}")
         return "\n\n".join(blocks)
 
+    def _build_user_prompt(self, query: str, citations: list[Citation], sub_queries: list[str]) -> str:
+        context = self._build_context(citations)
+        sub_q_note = (
+            "\nCác truy vấn con đã phân rã: " + " | ".join(sub_queries)
+            if len(sub_queries) > 1
+            else ""
+        )
+        return (
+            f"Câu hỏi / Tình huống người dùng: {query}{sub_q_note}\n\n"
+            f"=== CÁC ĐOẠN CĂN CỨ TRUY XUẤT ===\n{context}\n\n"
+            "Hãy trả lời có cấu trúc rõ ràng và trích dẫn [Nguồn i]."
+        )
+
     def _mock_answer(self, query: str, citations: list[Citation], sub_queries: list[str]) -> str:
         lines: list[str] = [
             "Dưới đây là các căn cứ pháp lý liên quan được truy xuất từ kho dữ liệu "
-            "(chế độ trích xuất cục bộ `LLM_PROVIDER=mock` - cấu hình `GEMINI_API_KEY` để LLM tổng hợp tự nhiên):"
+            "(chế độ trích xuất cục bộ `mock` - cấu hình `GEMINI_API_KEY`, `GROQ_API_KEY`, "
+            "`OPENROUTER_API_KEY` hoặc bật `Ollama` để LLM tổng hợp tự nhiên):"
         ]
         if len(sub_queries) > 1:
             lines.append("")
@@ -72,80 +157,226 @@ class LLMService:
 
         return "\n".join(lines)
 
+    def _candidate_chain(self) -> list[str]:
+        chain: list[str] = [self.provider]
+        for item in self.settings.get_llm_fallback_order():
+            if item not in chain:
+                chain.append(item)
+        if "mock" not in chain:
+            chain.append("mock")
+        return chain
+
+    def _has_non_mock_fallback(self, current: str, chain: list[str]) -> bool:
+        try:
+            pos = chain.index(current)
+        except ValueError:
+            return False
+        return any(p != "mock" for p in chain[pos + 1 :])
+
+    def _gemini_models_list(self) -> list[str]:
+        models: list[str] = [self.settings.gemini_model]
+        fb = (self.settings.gemini_fallback_model or "").strip()
+        if fb and fb not in models:
+            models.append(fb)
+        return models
+
+    def _try_gemini(
+        self,
+        full_prompt: str,
+        has_fallback: bool,
+    ) -> tuple[str, str]:
+        if not self._gemini_clients:
+            return "", ""
+
+        from google.genai import types
+
+        models = self._gemini_models_list()
+        n_clients = len(self._gemini_clients)
+        fast_fail = n_clients > 1 or len(models) > 1 or has_fallback
+        retries = 1 if fast_fail else self.settings.api_max_retries
+
+        for m_idx, model_name in enumerate(models):
+            for offset in range(n_clients):
+                c_idx = (self._active_gemini_idx + offset) % n_clients
+                client = self._gemini_clients[c_idx]
+                try:
+                    response = call_with_retry(
+                        lambda c=client, m=model_name: c.models.generate_content(
+                            model=m,
+                            contents=full_prompt,
+                            config=types.GenerateContentConfig(temperature=0.1),
+                        ),
+                        max_retries=retries,
+                        base_delay=self.settings.api_retry_base_delay,
+                        label=f"gemini.generate_answer[{model_name}/key#{c_idx + 1}]",
+                    )
+                    text = (response.text or "").strip()
+                    if text:
+                        self._active_gemini_idx = c_idx
+                        label = "gemini" if m_idx == 0 else f"gemini:{model_name} (fallback)"
+                        return text, label
+                except Exception as exc:
+                    logger.warning(
+                        "Lỗi Gemini LLM (model=%s, key#%d: %s), thử phương án kế tiếp.",
+                        model_name,
+                        c_idx + 1,
+                        exc,
+                    )
+        return "", ""
+
+    def _try_groq(self, user_prompt: str, is_fallback: bool) -> tuple[str, str]:
+        api_key = (self.settings.groq_api_key or "").strip()
+        if not api_key:
+            return "", ""
+        try:
+            text = call_with_retry(
+                lambda: _call_openai_compatible(
+                    GROQ_CHAT_URL,
+                    api_key,
+                    self.settings.groq_model,
+                    SYSTEM_PROMPT,
+                    user_prompt,
+                ),
+                max_retries=1 if is_fallback else self.settings.api_max_retries,
+                base_delay=self.settings.api_retry_base_delay,
+                label="groq.chat",
+            )
+            if text:
+                return text, "groq (fallback)" if is_fallback else "groq"
+        except Exception as exc:
+            logger.warning("Lỗi gọi Groq LLM (%s), chuyển tầng dự phòng.", exc)
+        return "", ""
+
+    def _try_openrouter(self, user_prompt: str, is_fallback: bool) -> tuple[str, str]:
+        api_key = (self.settings.openrouter_api_key or "").strip()
+        if not api_key:
+            return "", ""
+        try:
+            text = call_with_retry(
+                lambda: _call_openai_compatible(
+                    OPENROUTER_CHAT_URL,
+                    api_key,
+                    self.settings.openrouter_model,
+                    SYSTEM_PROMPT,
+                    user_prompt,
+                    extra_headers={"X-Title": "VN Legal Hybrid RAG"},
+                ),
+                max_retries=1 if is_fallback else self.settings.api_max_retries,
+                base_delay=self.settings.api_retry_base_delay,
+                label="openrouter.chat",
+            )
+            if text:
+                return text, "openrouter (fallback)" if is_fallback else "openrouter"
+        except Exception as exc:
+            logger.warning("Lỗi gọi OpenRouter LLM (%s), chuyển tầng dự phòng.", exc)
+        return "", ""
+
+    def _try_ollama(self, user_prompt: str, is_fallback: bool) -> tuple[str, str]:
+        try:
+            text = _call_ollama(
+                self.settings.ollama_url,
+                self.settings.ollama_model,
+                SYSTEM_PROMPT,
+                user_prompt,
+            )
+            if text:
+                return text, "ollama (fallback)" if is_fallback else "ollama"
+        except Exception as exc:
+            logger.debug("Ollama local chưa sẵn sàng (%s), bỏ qua.", exc)
+        return "", ""
+
+    def generate_answer_with_meta(
+        self, query: str, citations: list[Citation], sub_queries: list[str]
+    ) -> tuple[str, str]:
+        if not citations:
+            self.last_used_provider = self.provider
+            return REFUSAL_MESSAGE, self.provider
+
+        user_prompt = self._build_user_prompt(query, citations, sub_queries)
+        full_prompt = f"{SYSTEM_PROMPT}\n\n{user_prompt}"
+        chain = self._candidate_chain()
+
+        for provider_name in chain:
+            is_fallback = provider_name != self.provider
+            if provider_name == "mock":
+                label = "mock (fallback)" if is_fallback else "mock"
+                self.last_used_provider = label
+                return self._mock_answer(query, citations, sub_queries), label
+
+            text = ""
+            used_label = ""
+            if provider_name == "gemini":
+                has_fb = self._has_non_mock_fallback(provider_name, chain)
+                text, used_label = self._try_gemini(full_prompt, has_fallback=has_fb)
+                if used_label == "gemini" and is_fallback:
+                    used_label = "gemini (fallback)"
+            elif provider_name == "groq":
+                text, used_label = self._try_groq(user_prompt, is_fallback=is_fallback)
+            elif provider_name == "openrouter":
+                text, used_label = self._try_openrouter(user_prompt, is_fallback=is_fallback)
+            elif provider_name == "ollama":
+                text, used_label = self._try_ollama(user_prompt, is_fallback=is_fallback)
+
+            if text:
+                self.last_used_provider = used_label
+                return text, used_label
+
+        self.last_used_provider = "mock (fallback)"
+        return self._mock_answer(query, citations, sub_queries), "mock (fallback)"
+
     def generate_answer(
         self, query: str, citations: list[Citation], sub_queries: list[str]
     ) -> str:
-        if not citations:
-            return REFUSAL_MESSAGE
-
-        if self.provider == "gemini" and self._client is not None:
-            try:
-                from google.genai import types
-
-                context = self._build_context(citations)
-                sub_q_note = (
-                    "\nCác truy vấn con đã phân rã: " + " | ".join(sub_queries)
-                    if len(sub_queries) > 1
-                    else ""
-                )
-                prompt = (
-                    f"{SYSTEM_PROMPT}\n\n"
-                    f"Câu hỏi / Tình huống người dùng: {query}{sub_q_note}\n\n"
-                    f"=== CÁC ĐOẠN CĂN CỨ TRUY XUẤT ===\n{context}\n\n"
-                    "Hãy trả lời có cấu trúc rõ ràng và trích dẫn [Nguồn i]."
-                )
-                response = call_with_retry(
-                    lambda: self._client.models.generate_content(
-                        model=self.settings.gemini_model,
-                        contents=prompt,
-                        config=types.GenerateContentConfig(temperature=0.1),
-                    ),
-                    max_retries=self.settings.api_max_retries,
-                    base_delay=self.settings.api_retry_base_delay,
-                    label="gemini.generate_answer",
-                )
-                text = (response.text or "").strip()
-                if text:
-                    return text
-            except Exception as exc:
-                logger.warning("Lỗi gọi Gemini LLM (%s), fallback mock.", exc)
-
-        return self._mock_answer(query, citations, sub_queries)
+        text, _ = self.generate_answer_with_meta(query, citations, sub_queries)
+        return text
 
     def generate_crag_answer(self, query: str) -> tuple[bool, str]:
         """
         Nhánh mở rộng Corrective RAG (CRAG): chỉ kích hoạt khi kho nội bộ không đủ căn cứ
         và người dùng bật enable_crag=True. Sử dụng Google Search Grounding (ưu tiên vbpl.vn, vanban.chinhphu.vn).
         """
-        if self.provider == "gemini" and self._client is not None:
-            try:
-                from google.genai import types
+        if self._gemini_clients and self.provider == "gemini":
+            from google.genai import types
 
-                prompt = (
-                    "Kho văn bản nội bộ hiện chưa có đủ căn cứ cho câu hỏi sau. "
-                    "Hãy tìm kiếm trên các nguồn pháp luật Việt Nam chính thống "
-                    "(ưu tiên site:vbpl.vn hoặc site:vanban.chinhphu.vn) và tóm tắt ngắn gọn "
-                    "kèm tên/số hiệu văn bản, trạng thái hiệu lực và cảnh báo rõ đây là "
-                    "[Nguồn tra cứu trực tuyến].\n\n"
-                    f"Câu hỏi: {query}"
-                )
-                response = call_with_retry(
-                    lambda: self._client.models.generate_content(
-                        model=self.settings.gemini_model,
-                        contents=prompt,
-                        config=types.GenerateContentConfig(
-                            temperature=0.1,
-                            tools=[types.Tool(google_search=types.GoogleSearch())],
-                        ),
-                    ),
-                    max_retries=self.settings.api_max_retries,
-                    base_delay=self.settings.api_retry_base_delay,
-                    label="gemini.generate_crag_answer",
-                )
-                text = (response.text or "").strip()
-                if text:
-                    return True, f"**[Nguồn tra cứu trực tuyến - Corrective RAG]**\n\n{text}"
-            except Exception as exc:
-                logger.warning("Lỗi CRAG Google Search Grounding (%s).", exc)
+            prompt = (
+                "Kho văn bản nội bộ hiện chưa có đủ căn cứ cho câu hỏi sau. "
+                "Hãy tìm kiếm trên các nguồn pháp luật Việt Nam chính thống "
+                "(ưu tiên site:vbpl.vn hoặc site:vanban.chinhphu.vn) và tóm tắt ngắn gọn "
+                "kèm tên/số hiệu văn bản, trạng thái hiệu lực và cảnh báo rõ đây là "
+                "[Nguồn tra cứu trực tuyến].\n\n"
+                f"Câu hỏi: {query}"
+            )
+            models = self._gemini_models_list()
+            n_clients = len(self._gemini_clients)
+            retries = 1 if (n_clients > 1 or len(models) > 1) else self.settings.api_max_retries
+            for model_name in models:
+                for offset in range(n_clients):
+                    c_idx = (self._active_gemini_idx + offset) % n_clients
+                    client = self._gemini_clients[c_idx]
+                    try:
+                        response = call_with_retry(
+                            lambda c=client, m=model_name: c.models.generate_content(
+                                model=m,
+                                contents=prompt,
+                                config=types.GenerateContentConfig(
+                                    temperature=0.1,
+                                    tools=[types.Tool(google_search=types.GoogleSearch())],
+                                ),
+                            ),
+                            max_retries=retries,
+                            base_delay=self.settings.api_retry_base_delay,
+                            label=f"gemini.generate_crag_answer[{model_name}/key#{c_idx + 1}]",
+                        )
+                        text = (response.text or "").strip()
+                        if text:
+                            self._active_gemini_idx = c_idx
+                            return True, f"**[Nguồn tra cứu trực tuyến - Corrective RAG]**\n\n{text}"
+                    except Exception as exc:
+                        logger.warning(
+                            "Lỗi CRAG Google Search Grounding (%s, key#%d: %s).",
+                            model_name,
+                            c_idx + 1,
+                            exc,
+                        )
 
         return False, REFUSAL_MESSAGE
