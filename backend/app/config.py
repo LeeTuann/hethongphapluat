@@ -23,7 +23,11 @@ class Settings(BaseSettings):
 
     vector_backend: Literal["memory", "qdrant"] = "memory"
     qdrant_url: str = "http://localhost:6333"
+    qdrant_api_key: str = ""
     qdrant_collection: str = "legal_chunks"
+
+    admin_api_key: str = ""
+    max_upload_mb: int = 20
 
     embedding_provider: Literal["local_hash", "gemini"] = "local_hash"
     embedding_model: str = "gemini-embedding-001"
@@ -36,6 +40,9 @@ class Settings(BaseSettings):
     reranker_provider: Literal["lexical", "jina"] = "lexical"
     jina_api_key: str = ""
     jina_rerank_model: str = "jina-reranker-v2-base-multilingual"
+
+    api_max_retries: int = 3
+    api_retry_base_delay: float = 1.0
 
     rrf_k: int = 60
     top_k_retrieve: int = 20

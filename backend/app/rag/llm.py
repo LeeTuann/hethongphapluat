@@ -1,6 +1,7 @@
 import logging
 
 from app.config import Settings
+from app.rag.retry import call_with_retry
 from app.schemas import Citation
 
 logger = logging.getLogger(__name__)
@@ -93,10 +94,15 @@ class LLMService:
                     f"=== CÁC ĐOẠN CĂN CỨ TRUY XUẤT ===\n{context}\n\n"
                     "Hãy trả lời có cấu trúc rõ ràng và trích dẫn [Nguồn i]."
                 )
-                response = self._client.models.generate_content(
-                    model=self.settings.gemini_model,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(temperature=0.1),
+                response = call_with_retry(
+                    lambda: self._client.models.generate_content(
+                        model=self.settings.gemini_model,
+                        contents=prompt,
+                        config=types.GenerateContentConfig(temperature=0.1),
+                    ),
+                    max_retries=self.settings.api_max_retries,
+                    base_delay=self.settings.api_retry_base_delay,
+                    label="gemini.generate_answer",
                 )
                 text = (response.text or "").strip()
                 if text:
@@ -123,13 +129,18 @@ class LLMService:
                     "[Nguồn tra cứu trực tuyến].\n\n"
                     f"Câu hỏi: {query}"
                 )
-                response = self._client.models.generate_content(
-                    model=self.settings.gemini_model,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        temperature=0.1,
-                        tools=[types.Tool(google_search=types.GoogleSearch())],
+                response = call_with_retry(
+                    lambda: self._client.models.generate_content(
+                        model=self.settings.gemini_model,
+                        contents=prompt,
+                        config=types.GenerateContentConfig(
+                            temperature=0.1,
+                            tools=[types.Tool(google_search=types.GoogleSearch())],
+                        ),
                     ),
+                    max_retries=self.settings.api_max_retries,
+                    base_delay=self.settings.api_retry_base_delay,
+                    label="gemini.generate_crag_answer",
                 )
                 text = (response.text or "").strip()
                 if text:

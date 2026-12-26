@@ -4,6 +4,7 @@ import logging
 import numpy as np
 
 from app.config import Settings
+from app.rag.retry import call_with_retry
 from app.rag.tokenizer import normalize_text, tokenize_vietnamese
 
 logger = logging.getLogger(__name__)
@@ -13,7 +14,7 @@ class EmbeddingService:
     """
     Hỗ trợ 2 provider:
     - local_hash: Embedding deterministic nhẹ (token + character n-gram L2-normalized), chạy không cần API/GPU.
-    - gemini: Google Gemini Embedding API (SDK google-genai hiện hành).
+    - gemini: Google Gemini Embedding API (SDK google-genai hiện hành) có retry/backoff chống lỗi 429.
     """
 
     def __init__(self, settings: Settings) -> None:
@@ -33,6 +34,12 @@ class EmbeddingService:
         elif self.provider == "gemini":
             logger.warning("Thiếu GEMINI_API_KEY cho embedding gemini, fallback local_hash.")
             self.provider = "local_hash"
+
+    @property
+    def model_key(self) -> str:
+        if self.provider == "gemini":
+            return f"gemini:{self.settings.embedding_model}:{self.dim}"
+        return f"local_hash:{self.dim}"
 
     def _local_hash_embed(self, text: str) -> list[float]:
         vec = np.zeros(self.dim, dtype=np.float32)
@@ -74,10 +81,15 @@ class EmbeddingService:
             batch_size = 50
             for start in range(0, len(texts), batch_size):
                 batch = texts[start : start + batch_size]
-                response = self._client.models.embed_content(
-                    model=self.settings.embedding_model,
-                    contents=batch,
-                    config=types.EmbedContentConfig(output_dimensionality=self.dim),
+                response = call_with_retry(
+                    lambda b=batch: self._client.models.embed_content(
+                        model=self.settings.embedding_model,
+                        contents=b,
+                        config=types.EmbedContentConfig(output_dimensionality=self.dim),
+                    ),
+                    max_retries=self.settings.api_max_retries,
+                    base_delay=self.settings.api_retry_base_delay,
+                    label="gemini.embed_content",
                 )
                 for emb in response.embeddings:
                     arr = np.asarray(emb.values, dtype=np.float32)

@@ -188,3 +188,152 @@ def test_sqlite_schema_conforms_to_3nf(tmp_path: Path):
     assert updated is not None and updated.trang_thai == "het_hieu_luc"
     effective_chunks = store.list_chunks(doc_id=doc_new.doc_id, only_effective=True)
     assert effective_chunks == []
+
+
+def test_embedding_cache_skips_recompute_on_reload(tmp_path: Path):
+    pipeline = _make_pipeline(tmp_path)
+    calls: list[int] = []
+    orig_embed = pipeline.embedder.embed_texts
+
+    def spy_embed(texts: list[str]) -> list[list[float]]:
+        calls.append(len(texts))
+        return orig_embed(texts)
+
+    pipeline.embedder.embed_texts = spy_embed  # type: ignore[method-assign]
+    pipeline.reload_index()
+    assert calls == []
+
+
+def test_batch_embedding_for_subqueries(tmp_path: Path):
+    pipeline = _make_pipeline(tmp_path)
+    calls: list[int] = []
+    orig_embed = pipeline.embedder.embed_texts
+
+    def spy_embed(texts: list[str]) -> list[list[float]]:
+        calls.append(len(texts))
+        return orig_embed(texts)
+
+    pipeline.embedder.embed_texts = spy_embed  # type: ignore[method-assign]
+    query = (
+        "Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và đo nồng độ cồn ra "
+        "0,3 mg/lít khí thở thì bị phạt sao, có bị giữ xe không?"
+    )
+    resp = asyncio.run(pipeline.answer(ChatRequest(query=query, mode="hybrid", top_k=5), log=False))
+    assert resp.is_scenario is True
+    assert len(resp.sub_queries) >= 2
+    assert len(calls) == 1
+    assert calls[0] == len(resp.sub_queries)
+
+
+def test_admin_auth_and_upload_edge_cases(tmp_path: Path):
+    app = create_app()
+    with TestClient(app) as client:
+        pipeline = app.state.pipeline
+        orig_key = pipeline.settings.admin_api_key
+        orig_max = pipeline.settings.max_upload_mb
+        orig_db = pipeline.store.db_path
+        try:
+            pipeline.settings.admin_api_key = "secret-admin-key"
+            pipeline.settings.max_upload_mb = 1
+            pipeline.store.db_path = tmp_path / "auth_test.db"
+            pipeline.store._init_schema()
+            pipeline.reload_index()
+
+            # 401 khi thiếu hoặc sai X-Admin-Key
+            r_no_key = client.post("/api/documents/seed-sample")
+            assert r_no_key.status_code == 401
+
+            r_bad_key = client.post(
+                "/api/documents/seed-sample",
+                headers={"X-Admin-Key": "wrong-key"},
+            )
+            assert r_bad_key.status_code == 401
+
+            headers = {"X-Admin-Key": "secret-admin-key"}
+            r_ok = client.post("/api/documents/seed-sample", headers=headers)
+            assert r_ok.status_code == 200
+
+            # 400 E-legal-rag-003 khi file rỗng
+            r_empty = client.post(
+                "/api/documents/upload",
+                headers=headers,
+                data={"so_hieu": "99/2025/NĐ-CP", "ten_van_ban": "Văn bản rỗng"},
+                files={"file": ("empty.txt", b"", "text/plain")},
+            )
+            assert r_empty.status_code == 400
+            assert "E-legal-rag-003" in r_empty.json()["detail"]
+
+            # 413 khi file vượt quá max_upload_mb (1 MB)
+            big_bytes = b"a" * (1024 * 1024 + 10)
+            r_big = client.post(
+                "/api/documents/upload",
+                headers=headers,
+                data={"so_hieu": "98/2025/NĐ-CP", "ten_van_ban": "Văn bản lớn"},
+                files={"file": ("big.txt", big_bytes, "text/plain")},
+            )
+            assert r_big.status_code == 413
+
+            # 409 khi upload tên file khác nhưng trùng so_hieu (UNIQUE)
+            r_dup = client.post(
+                "/api/documents/upload",
+                headers=headers,
+                data={"so_hieu": "168/2024/NĐ-CP", "ten_van_ban": "Bản trùng số hiệu"},
+                files={
+                    "file": (
+                        "other_name.txt",
+                        "Điều 1. Nội dung thử nghiệm dài hơn một chút để hợp lệ.".encode("utf-8"),
+                        "text/plain",
+                    )
+                },
+            )
+            assert r_dup.status_code == 409
+        finally:
+            pipeline.settings.admin_api_key = orig_key
+            pipeline.settings.max_upload_mb = orig_max
+            pipeline.store.db_path = orig_db
+
+
+def test_chunker_muc_and_supplementary_penalty_attachment():
+    raw = (
+        "Chương II\nXỬ PHẠT VI PHẠM\n\n"
+        "Mục 1\nVI PHẠM QUY TẮC GIAO THÔNG\n\n"
+        "Điều 7. Xử phạt người điều khiển xe mô tô\n"
+        "1. Phạt tiền từ 4.000.000 đồng đến 6.000.000 đồng đối với hành vi không chấp hành hiệu lệnh của đèn tín hiệu giao thông "
+        "hoặc đi ngược chiều của đường một chiều gây mất trật tự an toàn giao thông đường bộ.\n"
+        "2. Phạt tiền từ 6.000.000 đồng đến 8.000.000 đồng đối với hành vi điều khiển xe trên đường mà trong máu hoặc hơi thở "
+        "có nồng độ cồn vượt quá 0,25 miligam đến 0,4 miligam/1 lít khí thở.\n"
+        "3. Phạt tiền từ 8.000.000 đồng đến 10.000.000 đồng đối với hành vi điều khiển xe trên đường mà trong máu hoặc hơi thở "
+        "có nồng độ cồn vượt quá 0,4 miligam/1 lít khí thở.\n"
+        "10. Ngoài việc bị phạt tiền, người thực hiện hành vi vi phạm còn bị áp dụng hình thức xử phạt bổ sung và trừ điểm giấy phép lái xe:\n"
+        "a) Thực hiện hành vi quy định tại khoản 1 Điều này bị trừ 04 điểm giấy phép lái xe.\n"
+        "b) Thực hiện hành vi quy định tại khoản 2 Điều này bị trừ 10 điểm giấy phép lái xe.\n"
+        "c) Thực hiện hành vi quy định tại khoản 3 Điều này bị tước quyền sử dụng giấy phép lái xe từ 22 tháng đến 24 tháng.\n"
+    )
+    meta = DocumentCreateMeta(
+        so_hieu="168/2024/NĐ-CP",
+        ten_van_ban="Nghị định mẫu",
+        trang_thai="con_hieu_luc",
+        source_url="https://vbpl.vn",
+    )
+    chunks = legal_structure_chunk(raw, "doc_supp", meta, max_chars=500)
+    k1 = next(c for c in chunks if c.khoan == "Khoản 1")
+    k2 = next(c for c in chunks if c.khoan == "Khoản 2")
+    assert "Mục 1 - VI PHẠM QUY TẮC GIAO THÔNG" in k1.chuong
+    assert "trừ 04 điểm giấy phép lái xe" in k1.content
+    assert "trừ 10 điểm giấy phép lái xe" in k2.content
+
+
+def test_retry_recovers_from_transient_429():
+    from app.rag.retry import call_with_retry
+
+    state = {"attempts": 0}
+
+    def flaky() -> str:
+        state["attempts"] += 1
+        if state["attempts"] < 3:
+            raise RuntimeError("429 RESOURCE_EXHAUSTED: rate limit exceeded")
+        return "ok"
+
+    result = call_with_retry(flaky, max_retries=3, base_delay=0.01, label="test_flaky")
+    assert result == "ok"
+    assert state["attempts"] == 3

@@ -36,7 +36,7 @@ class LegalRAGPipeline:
         self.settings = settings
         self.store = store
         self.embedder = EmbeddingService(settings)
-        self.retriever = HybridRetriever(settings, self.embedder)
+        self.retriever = HybridRetriever(settings, self.embedder, store=store)
         self.reranker = RerankerService(settings)
         self.query_analyzer = QueryAnalyzer(settings)
         self.llm = LLMService(settings)
@@ -146,18 +146,15 @@ class LegalRAGPipeline:
     ) -> tuple[bool, list[str], list[RetrievedChunkScore]]:
         is_scenario, sub_queries = self.query_analyzer.analyze(query)
 
-        # Chạy Hybrid Search song song cho từng truy vấn con
-        async def _search_one(sq: str) -> list[RetrievedChunkScore]:
-            return await asyncio.to_thread(
-                self.retriever.search,
-                sq,
-                "structure",
-                "hybrid",
-                only_effective,
-                self.settings.top_k_retrieve,
-            )
-
-        batches = await asyncio.gather(*[_search_one(sq) for sq in sub_queries])
+        # Gộp batch embedding trong 1 lượt gọi API duy nhất cho tất cả sub_queries
+        batches = await asyncio.to_thread(
+            self.retriever.search_batch,
+            sub_queries,
+            "structure",
+            "hybrid",
+            only_effective,
+            self.settings.top_k_retrieve,
+        )
 
         # Gộp ứng viên & loại trùng lặp theo chunk_id (giữ điểm tốt nhất của từng chunk)
         merged: dict[str, RetrievedChunkScore] = {}

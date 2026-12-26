@@ -3,6 +3,7 @@ import logging
 import httpx
 
 from app.config import Settings
+from app.rag.retry import async_call_with_retry
 from app.rag.tokenizer import extract_article_refs, normalize_text, tokenize_vietnamese
 from app.schemas import RetrievedChunkScore
 
@@ -53,6 +54,7 @@ class RerankerService:
         vec_signal = max(0.0, min(item.vector_score, 1.0))
 
         # Chỉ cộng tín hiệu nếu thực sự có khớp từ vựng hoặc mã điều (giảm false positive câu ngoài phạm vi)
+        matched_count = len(q_set & d_set)
         raw = (
             0.48 * coverage
             + 0.20 * bigram_overlap
@@ -61,8 +63,9 @@ class RerankerService:
             + article_boost
             + doc_bonus
         )
-        if coverage < 0.14 and not article_boost and not doc_bonus:
-            raw *= 0.35
+        if not article_boost and not doc_bonus:
+            if coverage < 0.14 or (matched_count < 2 and bigram_overlap == 0.0):
+                raw *= 0.28
         return round(float(max(0.0, min(raw, 1.0))), 4)
 
     async def rerank(
@@ -73,30 +76,38 @@ class RerankerService:
 
         if self.provider == "jina" and self.settings.jina_api_key:
             try:
-                async with httpx.AsyncClient(timeout=12.0) as client:
-                    resp = await client.post(
-                        "https://api.jina.ai/v1/rerank",
-                        headers={
-                            "Authorization": f"Bearer {self.settings.jina_api_key}",
-                            "Content-Type": "application/json",
-                        },
-                        json={
-                            "model": self.settings.jina_rerank_model,
-                            "query": query,
-                            "top_n": min(top_k, len(candidates)),
-                            "documents": [c.content for c in candidates],
-                        },
-                    )
-                    resp.raise_for_status()
-                    data = resp.json()
-                    reranked: list[RetrievedChunkScore] = []
-                    for r in data.get("results", []):
-                        idx = int(r["index"])
-                        item = candidates[idx].model_copy(
-                            update={"rerank_score": round(float(r["relevance_score"]), 4)}
+                async def _call_jina() -> dict:
+                    async with httpx.AsyncClient(timeout=12.0) as client:
+                        resp = await client.post(
+                            "https://api.jina.ai/v1/rerank",
+                            headers={
+                                "Authorization": f"Bearer {self.settings.jina_api_key}",
+                                "Content-Type": "application/json",
+                            },
+                            json={
+                                "model": self.settings.jina_rerank_model,
+                                "query": query,
+                                "top_n": min(top_k, len(candidates)),
+                                "documents": [c.content for c in candidates],
+                            },
                         )
-                        reranked.append(item)
-                    return reranked
+                        resp.raise_for_status()
+                        return resp.json()
+
+                data = await async_call_with_retry(
+                    _call_jina,
+                    max_retries=self.settings.api_max_retries,
+                    base_delay=self.settings.api_retry_base_delay,
+                    label="jina.rerank",
+                )
+                reranked: list[RetrievedChunkScore] = []
+                for r in data.get("results", []):
+                    idx = int(r["index"])
+                    item = candidates[idx].model_copy(
+                        update={"rerank_score": round(float(r["relevance_score"]), 4)}
+                    )
+                    reranked.append(item)
+                return reranked
             except Exception as exc:
                 logger.warning("Lỗi gọi Jina Rerank API (%s), fallback lexical.", exc)
 

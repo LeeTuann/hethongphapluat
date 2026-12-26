@@ -3,6 +3,7 @@ import logging
 import re
 
 from app.config import Settings
+from app.rag.retry import call_with_retry
 from app.rag.tokenizer import normalize_text
 
 logger = logging.getLogger(__name__)
@@ -16,13 +17,24 @@ COLLOQUIAL_TO_LEGAL: list[tuple[str, str]] = [
     ("bằng lái", "giấy phép lái xe"),
     ("giữ xe", "tạm giữ phương tiện vi phạm hành chính"),
     ("xe máy", "xe mô tô xe gắn máy"),
+    ("ô tô", "xe ô tô và các loại xe tương tự xe ô tô"),
     ("uống rượu lái xe", "trong máu hoặc hơi thở có nồng độ cồn"),
     ("uống bia lái xe", "trong máu hoặc hơi thở có nồng độ cồn"),
     ("nồng độ cồn", "trong máu hoặc hơi thở có nồng độ cồn"),
     ("trừ điểm", "trừ điểm và phục hồi điểm giấy phép lái xe"),
+    ("tước bằng", "tước quyền sử dụng giấy phép lái xe"),
+    ("đi ngược chiều", "đi ngược chiều của đường một chiều"),
+    ("lấn làn", "đi không đúng phần đường hoặc làn đường quy định"),
+    ("quá tốc độ", "chạy quá tốc độ quy định"),
+    ("không đội mũ bảo hiểm", "không đội mũ bảo hiểm cho người đi mô tô xe máy"),
+    ("hết đăng kiểm", "giấy chứng nhận kiểm định an toàn kỹ thuật và bảo vệ môi trường"),
+    ("gây tai nạn", "gây tai nạn giao thông"),
     ("đuổi việc", "đơn phương chấm dứt hợp đồng lao động"),
     ("sa thải", "xử lý kỷ luật lao động sa thải"),
     ("tăng ca", "làm thêm giờ tiền lương làm thêm giờ"),
+    ("giữ bằng gốc", "giữ bản chính văn bằng chứng chỉ của người lao động"),
+    ("nghỉ đẻ", "nghỉ thai sản chế độ thai sản"),
+    ("trợ cấp thôi việc", "trợ cấp thôi việc chấm dứt hợp đồng lao động"),
 ]
 
 MULTI_CLAUSE_MARKERS: tuple[str, ...] = (
@@ -119,10 +131,15 @@ class QueryAnalyzer:
                     "Chỉ trả về JSON array các chuỗi, không thêm giải thích.\n\n"
                     f"Tình huống: {query}"
                 )
-                resp = self._client.models.generate_content(
-                    model=self.settings.gemini_model,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(temperature=0.0),
+                resp = call_with_retry(
+                    lambda: self._client.models.generate_content(
+                        model=self.settings.gemini_model,
+                        contents=prompt,
+                        config=types.GenerateContentConfig(temperature=0.0),
+                    ),
+                    max_retries=self.settings.api_max_retries,
+                    base_delay=self.settings.api_retry_base_delay,
+                    label="gemini.query_decompose",
                 )
                 text = (resp.text or "").strip()
                 text = re.sub(r"^```(?:json)?|```$", "", text, flags=re.MULTILINE).strip()

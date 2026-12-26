@@ -1,8 +1,15 @@
 import io
+import re
+from collections import Counter
 from pathlib import Path
 
 from docx import Document as DocxDocument
 from pypdf import PdfReader
+
+_PAGE_NUMBER_RE = re.compile(
+    r"^\s*(?:trang\s+\d+(?:\s*/\s*\d+)?|[-–—]?\s*\d+\s*[-–—]?|\d+\s*/\s*\d+)\s*$",
+    re.IGNORECASE,
+)
 
 
 def _table_to_markdown(table) -> str:
@@ -42,17 +49,58 @@ def _extract_docx(data: bytes) -> str:
     return "\n\n".join(parts)
 
 
+def _clean_pdf_pages(raw_pages: list[str]) -> list[str]:
+    """Loại bỏ số trang lẻ và các dòng header/footer ngắn lặp lại ở >= 3 trang."""
+    line_page_counts: Counter[str] = Counter()
+    split_pages: list[list[str]] = []
+    for page in raw_pages:
+        lines = [line.strip() for line in page.splitlines() if line.strip()]
+        split_pages.append(lines)
+        for unique_line in set(lines):
+            if 3 <= len(unique_line) <= 90:
+                line_page_counts[unique_line] += 1
+
+    repeating_headers = (
+        {line for line, cnt in line_page_counts.items() if cnt >= 3}
+        if len(raw_pages) >= 3
+        else set()
+    )
+
+    cleaned_pages: list[str] = []
+    for lines in split_pages:
+        kept = [
+            line
+            for line in lines
+            if not _PAGE_NUMBER_RE.match(line) and line not in repeating_headers
+        ]
+        if kept:
+            cleaned_pages.append("\n".join(kept))
+    return cleaned_pages
+
+
 def _extract_pdf(data: bytes) -> str:
-    """Trích xuất nội dung từ PDF text-based (không OCR PDF scan ảnh)."""
-    reader = PdfReader(io.BytesIO(data))
-    pages: list[str] = []
-    for idx, page in enumerate(reader.pages, start=1):
+    """Trích xuất nội dung từ PDF text-based (từ chối PDF scan ảnh không có chữ theo E-legal-rag-003)."""
+    try:
+        reader = PdfReader(io.BytesIO(data))
+    except Exception as exc:
+        raise ValueError(
+            "[E-legal-rag-003] File PDF bị hỏng hoặc không đúng định dạng."
+        ) from exc
+
+    raw_pages: list[str] = []
+    for page in reader.pages:
         text = (page.extract_text() or "").strip()
         if text:
-            pages.append(text)
-        else:
-            pages.append(f"[Trang {idx}: không trích xuất được văn bản - có thể là PDF scan]")
-    return "\n\n".join(pages)
+            raw_pages.append(text)
+
+    total_chars = sum(len(re.sub(r"\s+", "", p)) for p in raw_pages)
+    if not raw_pages or total_chars < 20:
+        raise ValueError(
+            "[E-legal-rag-003] Không thể trích xuất nội dung văn bản (file PDF rỗng hoặc là bản scan ảnh, hệ thống chưa hỗ trợ OCR)."
+        )
+
+    cleaned = _clean_pdf_pages(raw_pages)
+    return "\n\n".join(cleaned)
 
 
 def extract_text_from_bytes(filename: str, data: bytes) -> str:
@@ -67,5 +115,5 @@ def extract_text_from_bytes(filename: str, data: bytes) -> str:
     if ext == ".pdf":
         return _extract_pdf(data)
     raise ValueError(
-        f"Định dạng file '{ext}' chưa được hỗ trợ. Vui lòng dùng .txt, .md, .docx hoặc .pdf."
+        f"[E-legal-rag-003] Định dạng file '{ext}' chưa được hỗ trợ. Vui lòng dùng .txt, .md, .docx hoặc .pdf."
     )

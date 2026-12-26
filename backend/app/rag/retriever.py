@@ -6,6 +6,7 @@ import numpy as np
 from rank_bm25 import BM25Okapi
 
 from app.config import Settings
+from app.db.store import MetadataStore
 from app.rag.embeddings import EmbeddingService
 from app.rag.tokenizer import tokenize_vietnamese
 from app.schemas import ChunkItem, RetrievedChunkScore
@@ -21,11 +22,21 @@ class HybridRetriever:
     """
     Quản lý truy xuất BM25 (tách từ tiếng Việt) + Dense Vector Search (Qdrant hoặc NumPy memory)
     và hợp nhất bảng xếp hạng bằng RRF (Reciprocal Rank Fusion).
+    Hỗ trợ:
+    - QDRANT_API_KEY cho Qdrant Cloud.
+    - Cache vector chuẩn 3NF trong SQLite (chunk_embeddings) để không gọi lại Embedding API khi khởi động lại.
+    - search_batch() gộp embedding cho nhiều sub_queries trong 1 lượt gọi API duy nhất.
     """
 
-    def __init__(self, settings: Settings, embedding_service: EmbeddingService) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        embedding_service: EmbeddingService,
+        store: Optional[MetadataStore] = None,
+    ) -> None:
         self.settings = settings
         self.embedder = embedding_service
+        self.store = store
         self.backend: Literal["memory", "qdrant"] = settings.vector_backend
         self.qdrant = None
 
@@ -39,7 +50,11 @@ class HybridRetriever:
                 from qdrant_client import QdrantClient
                 from qdrant_client.models import Distance, VectorParams
 
-                client = QdrantClient(url=settings.qdrant_url, timeout=5.0)
+                client = QdrantClient(
+                    url=settings.qdrant_url,
+                    api_key=settings.qdrant_api_key or None,
+                    timeout=5.0,
+                )
                 if not client.collection_exists(settings.qdrant_collection):
                     client.create_collection(
                         collection_name=settings.qdrant_collection,
@@ -61,8 +76,42 @@ class HybridRetriever:
         self._bm25_order[strategy] = ids
         self._bm25_models[strategy] = BM25Okapi(corpus)
 
+    def _get_or_compute_embeddings(self, chunks: list[ChunkItem]) -> tuple[list[list[float]], set[str]]:
+        """Lấy vector từ SQLite cache nếu đã có; chỉ gọi Embedding API cho các chunk mới."""
+        if not chunks:
+            return [], set()
+
+        model_key = self.embedder.model_key
+        chunk_ids = [c.chunk_id for c in chunks]
+        cached: dict[str, list[float]] = {}
+        if self.store is not None:
+            cached = self.store.get_chunk_embeddings(chunk_ids, model_key)
+
+        missing_chunks = [c for c in chunks if c.chunk_id not in cached]
+        newly_computed_ids: set[str] = set()
+
+        if missing_chunks:
+            new_vecs = self.embedder.embed_texts([c.content for c in missing_chunks])
+            to_save: dict[str, list[float]] = {}
+            for chunk, vec in zip(missing_chunks, new_vecs):
+                cached[chunk.chunk_id] = vec
+                to_save[chunk.chunk_id] = vec
+                newly_computed_ids.add(chunk.chunk_id)
+            if self.store is not None and to_save:
+                self.store.save_chunk_embeddings(to_save, model_key, self.embedder.dim)
+
+        return [cached[c.chunk_id] for c in chunks], newly_computed_ids
+
+    def _upsert_qdrant_points(self, points: list) -> None:
+        if not points or self.backend != "qdrant" or self.qdrant is None:
+            return
+        batch_size = 100
+        for start in range(0, len(points), batch_size):
+            batch = points[start : start + batch_size]
+            self.qdrant.upsert(collection_name=self.settings.qdrant_collection, points=batch)
+
     def sync_all_chunks(self, chunks: list[ChunkItem]) -> None:
-        """Đồng bộ toàn bộ index từ SQLite (gọi khi khởi động hoặc sau khi nạp/xóa/cập nhật)."""
+        """Đồng bộ toàn bộ index từ SQLite (tận dụng cache vector, tránh gọi lại Embedding API)."""
         self._chunks = {"structure": {}, "fixed": {}}
         self._vectors = {"structure": {}, "fixed": {}}
 
@@ -71,8 +120,17 @@ class HybridRetriever:
             self._rebuild_bm25("fixed")
             return
 
-        texts = [c.content for c in chunks]
-        vectors = self.embedder.embed_texts(texts)
+        vectors, newly_computed_ids = self._get_or_compute_embeddings(chunks)
+
+        # Kiểm tra Qdrant đã đồng bộ đủ điểm chưa để tránh upsert thừa khi restart
+        need_full_qdrant_sync = False
+        if self.backend == "qdrant" and self.qdrant is not None:
+            try:
+                info = self.qdrant.get_collection(self.settings.qdrant_collection)
+                existing_count = int(getattr(info, "points_count", 0) or 0)
+                need_full_qdrant_sync = existing_count < len(chunks)
+            except Exception:
+                need_full_qdrant_sync = True
 
         qdrant_points = []
         for chunk, vec in zip(chunks, vectors):
@@ -80,7 +138,11 @@ class HybridRetriever:
             self._chunks[chunk.strategy][chunk.chunk_id] = chunk
             self._vectors[chunk.strategy][chunk.chunk_id] = arr
 
-            if self.backend == "qdrant" and self.qdrant is not None:
+            if (
+                self.backend == "qdrant"
+                and self.qdrant is not None
+                and (need_full_qdrant_sync or chunk.chunk_id in newly_computed_ids)
+            ):
                 from qdrant_client.models import PointStruct
 
                 qdrant_points.append(
@@ -96,9 +158,9 @@ class HybridRetriever:
                     )
                 )
 
-        if self.backend == "qdrant" and self.qdrant is not None and qdrant_points:
+        if qdrant_points:
             try:
-                self.qdrant.upsert(collection_name=self.settings.qdrant_collection, points=qdrant_points)
+                self._upsert_qdrant_points(qdrant_points)
             except Exception as exc:
                 logger.warning("Lỗi đồng bộ Qdrant (%s), sử dụng memory index.", exc)
 
@@ -108,8 +170,7 @@ class HybridRetriever:
     def add_chunks(self, chunks: list[ChunkItem]) -> None:
         if not chunks:
             return
-        texts = [c.content for c in chunks]
-        vectors = self.embedder.embed_texts(texts)
+        vectors, _ = self._get_or_compute_embeddings(chunks)
         touched_strategies: set[str] = set()
         qdrant_points = []
 
@@ -135,9 +196,9 @@ class HybridRetriever:
                     )
                 )
 
-        if self.backend == "qdrant" and self.qdrant is not None and qdrant_points:
+        if qdrant_points:
             try:
-                self.qdrant.upsert(collection_name=self.settings.qdrant_collection, points=qdrant_points)
+                self._upsert_qdrant_points(qdrant_points)
             except Exception as exc:
                 logger.warning("Lỗi upsert Qdrant (%s).", exc)
 
@@ -183,14 +244,12 @@ class HybridRetriever:
             except Exception as exc:
                 logger.warning("Lỗi cập nhật trạng thái Qdrant cho doc_id=%s: %s", doc_id, exc)
 
-    def _vector_search(
-        self, query: str, strategy: str, only_effective: bool, top_k: int
+    def _vector_search_with_vec(
+        self, q_vec: np.ndarray, strategy: str, only_effective: bool, top_k: int
     ) -> list[tuple[str, float]]:
         chunk_map = self._chunks[strategy]
         if not chunk_map:
             return []
-
-        q_vec = np.asarray(self.embedder.embed_query(query), dtype=np.float32)
 
         if self.backend == "qdrant" and self.qdrant is not None:
             try:
@@ -254,29 +313,14 @@ class HybridRetriever:
         scored.sort(key=lambda item: item[1], reverse=True)
         return scored[:top_k]
 
-    def search(
+    def _fuse_results(
         self,
-        query: str,
-        strategy: Literal["structure", "fixed"] = "structure",
-        method: Literal["vector", "bm25", "hybrid"] = "hybrid",
-        only_effective: bool = True,
-        top_k: int = 20,
+        chunk_map: dict[str, ChunkItem],
+        vec_hits: list[tuple[str, float]],
+        bm25_hits: list[tuple[str, float]],
+        method: Literal["vector", "bm25", "hybrid"],
+        top_k: int,
     ) -> list[RetrievedChunkScore]:
-        chunk_map = self._chunks[strategy]
-        if not chunk_map:
-            return []
-
-        vec_hits = (
-            self._vector_search(query, strategy, only_effective, top_k)
-            if method in {"vector", "hybrid"}
-            else []
-        )
-        bm25_hits = (
-            self._bm25_search(query, strategy, only_effective, top_k)
-            if method in {"bm25", "hybrid"}
-            else []
-        )
-
         vec_scores = {cid: s for cid, s in vec_hits}
         bm25_scores = {cid: s for cid, s in bm25_hits}
         rrf_scores: dict[str, float] = {}
@@ -317,3 +361,50 @@ class HybridRetriever:
                 )
             )
         return results
+
+    def search_batch(
+        self,
+        queries: list[str],
+        strategy: Literal["structure", "fixed"] = "structure",
+        method: Literal["vector", "bm25", "hybrid"] = "hybrid",
+        only_effective: bool = True,
+        top_k: int = 20,
+    ) -> list[list[RetrievedChunkScore]]:
+        """Gộp embed_texts() thành 1 lệnh batch duy nhất cho tất cả sub_queries."""
+        if not queries:
+            return []
+        chunk_map = self._chunks[strategy]
+        if not chunk_map:
+            return [[] for _ in queries]
+
+        q_vecs: list[Optional[np.ndarray]]
+        if method in {"vector", "hybrid"}:
+            raw_vecs = self.embedder.embed_texts(queries)
+            q_vecs = [np.asarray(v, dtype=np.float32) for v in raw_vecs]
+        else:
+            q_vecs = [None for _ in queries]
+
+        batches: list[list[RetrievedChunkScore]] = []
+        for query, q_vec in zip(queries, q_vecs):
+            vec_hits = (
+                self._vector_search_with_vec(q_vec, strategy, only_effective, top_k)
+                if q_vec is not None
+                else []
+            )
+            bm25_hits = (
+                self._bm25_search(query, strategy, only_effective, top_k)
+                if method in {"bm25", "hybrid"}
+                else []
+            )
+            batches.append(self._fuse_results(chunk_map, vec_hits, bm25_hits, method, top_k))
+        return batches
+
+    def search(
+        self,
+        query: str,
+        strategy: Literal["structure", "fixed"] = "structure",
+        method: Literal["vector", "bm25", "hybrid"] = "hybrid",
+        only_effective: bool = True,
+        top_k: int = 20,
+    ) -> list[RetrievedChunkScore]:
+        return self.search_batch([query], strategy, method, only_effective, top_k)[0]

@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, Optional
 
+import numpy as np
+
 from app.schemas import ChunkItem, DocumentCreateMeta, DocumentInfo, TrangThaiHieuLuc
 
 
@@ -113,7 +115,57 @@ class MetadataStore:
                     UNIQUE (log_id, seq_order),
                     FOREIGN KEY (log_id) REFERENCES chat_logs (log_id) ON DELETE CASCADE
                 );
+
+                CREATE TABLE IF NOT EXISTS chunk_embeddings (
+                    chunk_id TEXT NOT NULL,
+                    model_key TEXT NOT NULL,
+                    dim INTEGER NOT NULL,
+                    vector_blob BLOB NOT NULL,
+                    PRIMARY KEY (chunk_id, model_key),
+                    FOREIGN KEY (chunk_id) REFERENCES chunks (chunk_id) ON DELETE CASCADE
+                );
                 """
+            )
+
+    def get_chunk_embeddings(self, chunk_ids: list[str], model_key: str) -> dict[str, list[float]]:
+        if not chunk_ids:
+            return {}
+        result: dict[str, list[float]] = {}
+        batch_size = 500
+        with self._connect() as conn:
+            for start in range(0, len(chunk_ids), batch_size):
+                batch = chunk_ids[start : start + batch_size]
+                placeholders = ",".join("?" for _ in batch)
+                rows = conn.execute(
+                    f"SELECT chunk_id, dim, vector_blob FROM chunk_embeddings "
+                    f"WHERE model_key = ? AND chunk_id IN ({placeholders})",
+                    [model_key, *batch],
+                ).fetchall()
+                for r in rows:
+                    arr = np.frombuffer(r["vector_blob"], dtype=np.float32)
+                    if arr.size == int(r["dim"]):
+                        result[str(r["chunk_id"])] = arr.tolist()
+        return result
+
+    def save_chunk_embeddings(
+        self, vectors: dict[str, list[float]], model_key: str, dim: int
+    ) -> None:
+        if not vectors:
+            return
+        rows = [
+            (cid, model_key, dim, np.asarray(vec, dtype=np.float32).tobytes())
+            for cid, vec in vectors.items()
+        ]
+        with self._connect() as conn:
+            conn.executemany(
+                """
+                INSERT INTO chunk_embeddings (chunk_id, model_key, dim, vector_blob)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(chunk_id, model_key) DO UPDATE SET
+                    dim = excluded.dim,
+                    vector_blob = excluded.vector_blob
+                """,
+                rows,
             )
 
     def _resolve_replacement_doc_id(
