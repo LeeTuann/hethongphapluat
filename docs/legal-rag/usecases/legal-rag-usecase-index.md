@@ -7,7 +7,7 @@ links:
   - docs/legal-rag/srs/legal-rag-spec.md
 ---
 
-# Tra cứu & Hỏi đáp Pháp luật Việt Nam (Hybrid RAG) — Use Cases Index
+# Tra cứu và Hỏi đáp Pháp luật Việt Nam (Hybrid RAG): Use Cases Index
 
 ## Use cases
 
@@ -15,7 +15,7 @@ links:
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | tra-cuu-dieu-khoan | sea | draft | Người tra cứu | FR-legal-rag-001, FR-legal-rag-003 | ChatView | E-legal-rag-001, E-legal-rag-002, E-legal-rag-004, E-legal-rag-005 | OQ-1, OQ-3 | P0 | 2026-12-25 |
 | 2 | phan-tich-tinh-huong | sea | draft | Người tra cứu | FR-legal-rag-002, FR-legal-rag-003 | ChatView | E-legal-rag-001, E-legal-rag-002, E-legal-rag-004, E-legal-rag-005 | OQ-1, OQ-3 | P0 | 2026-12-25 |
-| 3 | xem-nguyen-van-trich-dan | sub | draft | Người tra cứu | FR-legal-rag-004 | ChatView (panel phải) | E-legal-rag-006 | — | P0 | 2026-12-25 |
+| 3 | xem-nguyen-van-trich-dan | sub | draft | Người tra cứu | FR-legal-rag-004 | ChatView (panel phải) | E-legal-rag-006 | - | P0 | 2026-12-25 |
 | 4 | so-sanh-naive-hybrid | sea | draft | Người tra cứu | FR-legal-rag-005 | CompareView | E-legal-rag-001, E-legal-rag-002, E-legal-rag-005 | OQ-1 | P0 | 2026-12-25 |
 | 5 | tra-cuu-bo-sung-crag | sub | draft | Hệ thống / Người tra cứu | FR-legal-rag-006 | ChatView | E-legal-rag-004, E-legal-rag-005 | OQ-3 | P1 | 2026-12-25 |
 | 6 | nap-van-ban-moi | sea | draft | Quản trị viên | FR-legal-rag-007 | DocumentsView | E-legal-rag-003 | OQ-2 | P0 | 2026-12-25 |
@@ -29,7 +29,7 @@ links:
 | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | UC1: Tra cứu điều khoản trực tiếp | R | R | CR | C | C | C | |
 | UC2: Phân tích tình huống đa hành vi | R | R | CR | C | C | C | |
-| UC3: Xem nguyên văn trích dẫn & nguồn gốc | R | R | | R | | R | |
+| UC3: Xem nguyên văn trích dẫn và nguồn gốc | R | R | | R | | R | |
 | UC4: So sánh Naive RAG vs Hybrid RAG | R | R | | | | | R |
 | UC5: Tra cứu bổ sung trực tuyến (CRAG) | | | | C | | | |
 | UC6: Nạp văn bản pháp luật mới | C | C | | | | | |
@@ -55,14 +55,14 @@ links:
 
 | Type | From | To | Rationale |
 | --- | --- | --- | --- |
-| extend | UC3: Xem nguyên văn trích dẫn & nguồn gốc | UC1: Tra cứu điều khoản trực tiếp | Người tra cứu có thể tùy chọn bấm vào nhãn trích dẫn để mở nguyên văn và đường dẫn nguồn; câu trả lời chính vẫn đủ nghĩa nếu không mở. |
-| extend | UC3: Xem nguyên văn trích dẫn & nguồn gốc | UC2: Phân tích tình huống đa hành vi | Tương tự UC1, cho phép kiểm chứng nguyên văn từng điều khoản trong tình huống nhiều hành vi. |
+| extend | UC3: Xem nguyên văn trích dẫn và nguồn gốc | UC1: Tra cứu điều khoản trực tiếp | Người tra cứu có thể tùy chọn bấm vào nhãn trích dẫn để mở nguyên văn và đường dẫn nguồn; câu trả lời chính vẫn đủ nghĩa nếu không mở. |
+| extend | UC3: Xem nguyên văn trích dẫn và nguồn gốc | UC2: Phân tích tình huống đa hành vi | Tương tự UC1, cho phép kiểm chứng nguyên văn từng điều khoản trong tình huống nhiều hành vi. |
 | extend | UC5: Tra cứu bổ sung trực tuyến (CRAG) | UC1: Tra cứu điều khoản trực tiếp | Chỉ kích hoạt khi điểm tin cậy từ kho nội bộ thấp hơn ngưỡng và người dùng bật tùy chọn tra cứu trực tuyến. |
 | extend | UC5: Tra cứu bổ sung trực tuyến (CRAG) | UC2: Phân tích tình huống đa hành vi | Chỉ kích hoạt khi tình huống chạm tới quy định chưa có trong kho nội bộ và người dùng bật tùy chọn tra cứu trực tuyến. |
 
 ## Nguồn dữ liệu
 
-- Đặc tả nghiệp vụ & Error Matrix: [[../srs/legal-rag-spec.md|SRS spec]]
+- Đặc tả nghiệp vụ và Error Matrix: [[../srs/legal-rag-spec.md|SRS spec]]
 - Luồng xử lý: [[../srs/legal-rag-flows.md|Flows]]
 - Mô hình dữ liệu: [[../srs/legal-rag-erd.md|ERD]]
 - Vòng đời văn bản: [[../srs/legal-rag-states.md|States]]

@@ -115,7 +115,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
       await onRefresh();
       await refreshCatalog();
       setMessage(
-        `Đã nạp thành công ${seeded.length} văn bản mẫu (168/2024 còn hiệu lực & 100/2019 hết hiệu lực).`
+        `Đã nạp thành công ${seeded.length} văn bản mẫu (168/2024 còn hiệu lực và 100/2019 hết hiệu lực).`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lỗi nạp dữ liệu mẫu.');
@@ -133,7 +133,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
       await onRefresh();
       await refreshCatalog();
       setMessage(
-        `Đã nạp thành công ${seeded.length} văn bản toàn văn nhóm Tài nguyên & Giao thông từ Công báo Chính phủ (36/2024, 168/2024, 238/2026, 151/2024 & 100/2019 hết hiệu lực).`
+        `Đã nạp thành công ${seeded.length} văn bản toàn văn nhóm Tài nguyên và Giao thông từ Công báo Chính phủ (36/2024, 168/2024, 238/2026, 151/2024 và 100/2019 hết hiệu lực).`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lỗi nạp bộ văn bản pháp luật thực tế.');
@@ -161,7 +161,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
       await onRefresh();
       await refreshCatalog();
       setMessage(
-        `Đã tải từ Công báo Chính phủ & nạp "${doc.so_hieu}" vào nhóm ${
+        `Đã tải từ Công báo Chính phủ và nạp “${doc.so_hieu}” vào nhóm ${
           domainNameById.get(doc.linh_vuc) ?? doc.linh_vuc
         } (${doc.structure_chunk_count} structure chunks / ${doc.fixed_chunk_count} fixed chunks).`
       );
@@ -202,7 +202,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
       setUrlTenVanBan('');
       setUrlLoaiVanBan('');
       setMessage(
-        `Đã tải từ cổng chính thống & nạp "${doc.so_hieu}" (${doc.structure_chunk_count} structure chunks / ${doc.fixed_chunk_count} fixed chunks).`
+        `Đã tải từ cổng chính thống và nạp “${doc.so_hieu}” (${doc.structure_chunk_count} structure chunks / ${doc.fixed_chunk_count} fixed chunks).`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lỗi tải văn bản từ URL.');
@@ -351,7 +351,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
             <div className="flex items-center gap-2">
               <Layers className="h-4 w-4 text-blue-600" />
               <h3 className="text-sm font-semibold text-slate-900">
-                6 Nhóm pháp luật Việt Nam (bấm để lọc kho & danh mục nạp)
+                6 Nhóm pháp luật Việt Nam (bấm để lọc kho và danh mục nạp)
               </h3>
             </div>
             <button
@@ -416,7 +416,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
           <div className="flex items-center gap-2">
             <BookOpen className="h-4 w-4 text-indigo-700" />
             <h3 className="text-sm font-semibold text-slate-900">
-              Kho văn bản chính thống từ Công báo Chính phủ (1-click tải & đánh chỉ mục)
+              Kho văn bản chính thống từ Công báo Chính phủ (1-click tải và đánh chỉ mục)
             </h3>
           </div>
           <span className="text-[11px] text-slate-500">
@@ -482,7 +482,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
                           ) : (
                             <Download className="h-3.5 w-3.5" />
                           )}
-                          {isBusy ? 'Đang tải...' : 'Tải & Nạp ngay'}
+                          {isBusy ? 'Đang tải...' : 'Tải và Nạp ngay'}
                         </button>
                       )}
                     </td>
@@ -604,7 +604,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
               ) : (
                 <Globe className="h-4 w-4" />
               )}
-              Tải từ URL & Đánh chỉ mục
+              Tải từ URL và Đánh chỉ mục
             </button>
             <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
               <input
@@ -617,7 +617,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
             </label>
           </div>
           <span className="text-[11px] text-slate-500">
-            Hệ thống chặn URL ngoài tên miền chính thống Nhà nước (chống SSRF & bảo vệ bản quyền).
+            Hệ thống chặn URL ngoài tên miền chính thống Nhà nước (chống SSRF và bảo vệ bản quyền).
           </span>
         </div>
       </form>
@@ -723,7 +723,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
             ) : (
               <UploadCloud className="h-4 w-4" />
             )}
-            Upload & Đánh chỉ mục (Hybrid + Naive)
+            Upload và Đánh chỉ mục (Hybrid + Naive)
           </button>
         </div>
       </form>
@@ -803,7 +803,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-sm text-slate-400">
                     {activeDomainFilter
-                      ? 'Chưa có văn bản nào thuộc nhóm luật này. Bấm "Tải & Nạp ngay" trong kho Công báo ở trên!'
+                      ? 'Chưa có văn bản nào thuộc nhóm luật này. Bấm “Tải và Nạp ngay” trong kho Công báo ở trên!'
                       : 'Chưa có văn bản nào. Nhấn "Nạp mẫu nhanh" hoặc chọn văn bản trong kho Công báo.'}
                   </td>
                 </tr>
@@ -819,7 +819,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div>
               <h3 className="text-sm font-semibold text-slate-900">
-                Xem trước Chunks — {inspectDoc.so_hieu}
+                Xem trước Chunks: {inspectDoc.so_hieu}
               </h3>
               <p className="text-xs text-slate-500">Đang hiển thị {chunks.length} đoạn</p>
             </div>

@@ -4,7 +4,7 @@ feature: legal-rag
 updated: 2026-12-25
 ---
 
-# Tra cứu Pháp luật Việt Nam — Entity Relationship Diagram (Chuẩn 3NF)
+# Tra cứu Pháp luật Việt Nam: Entity Relationship Diagram (Chuẩn 3NF)
 
 > Scope: Mô hình dữ liệu quan hệ **đạt chuẩn 3NF** cho kho văn bản pháp luật, phân đoạn điều khoản, lịch sử hội thoại, truy vấn con và kết quả đánh giá thực nghiệm.
 

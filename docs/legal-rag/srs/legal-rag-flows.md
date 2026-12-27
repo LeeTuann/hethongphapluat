@@ -4,7 +4,7 @@ feature: legal-rag
 updated: 2026-12-25
 ---
 
-# Tra cứu Pháp luật Việt Nam — Flows
+# Tra cứu Pháp luật Việt Nam: Flows
 
 ## Flow: Quy trình tra cứu và phân tích tình huống pháp lý (Swimlane)
 **Trigger**: Người tra cứu nhập câu hỏi hoặc tình huống thực tế và gửi yêu cầu.  

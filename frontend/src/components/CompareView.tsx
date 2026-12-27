@@ -188,13 +188,13 @@ export function CompareView({ domains }: { domains: LegalDomainInfo[] }) {
       {result && (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
           <ResultColumn
-            title="Baseline — Naive RAG"
+            title="Baseline: Naive RAG"
             subtitle="Fixed-size chunking + Vector Search thuần"
             data={result.naive}
             accent="slate"
           />
           <ResultColumn
-            title="Đề xuất — Hybrid RAG + Reranker"
+            title="Đề xuất: Hybrid RAG + Reranker"
             subtitle="Structure-aware Chunking + BM25 + Vector + RRF + Decomposition"
             data={result.hybrid}
             accent="blue"

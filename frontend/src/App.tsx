@@ -38,7 +38,7 @@ export default function App() {
   }, []);
 
   const navItems: Array<{ key: TabKey; label: string; icon: typeof MessageSquareText }> = [
-    { key: 'chat', label: 'Tra cứu & Tình huống', icon: MessageSquareText },
+    { key: 'chat', label: 'Tra cứu và Tình huống', icon: MessageSquareText },
     { key: 'compare', label: 'So sánh Naive vs Hybrid', icon: ArrowLeftRight },
     { key: 'documents', label: 'Quản trị Văn bản', icon: FileText },
   ];
@@ -53,7 +53,7 @@ export default function App() {
             </div>
             <div>
               <h1 className="text-base font-bold text-slate-900 sm:text-lg">
-                Tra cứu & Hỏi đáp Pháp luật Việt Nam — Hybrid RAG
+                Tra cứu và Hỏi đáp Pháp luật Việt Nam (Hybrid RAG)
               </h1>
               <p className="text-xs text-slate-500">
                 Structure-aware Chunking · BM25 + Vector (RRF) · Reranker · Query Decomposition
