@@ -4,7 +4,14 @@ import httpx
 
 from app.config import Settings
 from app.rag.retry import async_call_with_retry
-from app.rag.tokenizer import extract_article_refs, normalize_text, tokenize_vietnamese
+from app.rag.tokenizer import (
+    GENERIC_LEGAL_SYLLABLES,
+    extract_article_refs,
+    extract_legal_compounds,
+    extract_substantive_tokens,
+    normalize_text,
+    tokenize_vietnamese,
+)
 from app.schemas import RetrievedChunkScore
 
 logger = logging.getLogger(__name__)
@@ -32,12 +39,32 @@ class RerankerService:
 
         q_set = set(q_tokens)
         d_set = set(d_tokens)
-        coverage = len(q_set & d_set) / len(q_set)
+        q_sub = extract_substantive_tokens(query)
+        sub_matches = q_sub & d_set
+        coverage = (
+            (len(sub_matches) / len(q_sub))
+            if q_sub
+            else (len(q_set & d_set) / len(q_set))
+        )
 
-        # Kiểm tra độ khớp cụm 2 từ liên tiếp (bigram) để tránh trùng từ rời rạc
-        q_bigrams = {f"{q_tokens[i]}_{q_tokens[i + 1]}" for i in range(len(q_tokens) - 1)}
+        # Kiểm tra độ khớp cụm 2 từ liên tiếp (bigram) để tránh trùng từ rời rạc,
+        # bỏ qua các cặp thuần từ hành chính chung chung (căn_cứ, quy_định, tổ_chức...)
+        q_bigrams = {
+            f"{q_tokens[i]}_{q_tokens[i + 1]}"
+            for i in range(len(q_tokens) - 1)
+            if not (
+                q_tokens[i] in GENERIC_LEGAL_SYLLABLES
+                and q_tokens[i + 1] in GENERIC_LEGAL_SYLLABLES
+            )
+        }
         d_bigrams = {f"{d_tokens[i]}_{d_tokens[i + 1]}" for i in range(len(d_tokens) - 1)}
         bigram_overlap = len(q_bigrams & d_bigrams) / len(q_bigrams) if q_bigrams else 0.0
+
+        # Kiểm tra độ khớp thuật ngữ pháp lý chuyên ngành (cụm từ ghép)
+        q_compounds = extract_legal_compounds(query)
+        d_compounds = extract_legal_compounds(item.content)
+        matched_compounds = q_compounds & d_compounds
+        compound_bonus = 0.08 if matched_compounds else 0.0
 
         # Thưởng nếu khớp chính xác mã số điều (ví dụ "Điều 7")
         q_articles = set(extract_article_refs(query))
@@ -46,25 +73,30 @@ class RerankerService:
 
         # Thưởng nếu khớp con số định lượng đặc trưng (0.25, 0.4, 0.3, 168/2024...)
         norm_q = normalize_text(query)
-        norm_d = normalize_text(item.content)
         doc_bonus = 0.12 if (item.so_hieu and normalize_text(item.so_hieu) in norm_q) else 0.0
 
         # Chuẩn hóa điểm vector/bm25 thành tín hiệu phụ nhẹ
         bm25_signal = min(item.bm25_score / 8.0, 1.0)
         vec_signal = max(0.0, min(item.vector_score, 1.0))
 
-        # Chỉ cộng tín hiệu nếu thực sự có khớp từ vựng hoặc mã điều (giảm false positive câu ngoài phạm vi)
-        matched_count = len(q_set & d_set)
+        # Chỉ cộng tín hiệu nếu thực sự có khớp từ vựng chuyên biệt hoặc mã điều (giảm false positive câu ngoài phạm vi)
         raw = (
             0.48 * coverage
             + 0.20 * bigram_overlap
             + 0.14 * bm25_signal
             + 0.08 * vec_signal
+            + compound_bonus
             + article_boost
             + doc_bonus
         )
         if not article_boost and not doc_bonus:
-            if coverage < 0.14 or (matched_count < 2 and bigram_overlap == 0.0):
+            if q_sub and len(sub_matches) == 0:
+                raw *= 0.12
+            elif q_compounds and not matched_compounds and coverage < 0.25:
+                raw *= 0.22
+            elif coverage < 0.16 or (
+                len(sub_matches) < 2 and bigram_overlap == 0.0 and not matched_compounds
+            ):
                 raw *= 0.28
         return round(float(max(0.0, min(raw, 1.0))), 4)
 

@@ -9,11 +9,16 @@ from app.db.store import MetadataStore
 from app.rag.chunker import fixed_size_chunk, legal_structure_chunk
 from app.rag.domains import DEFAULT_DOMAIN_ID, normalize_domain_id
 from app.rag.embeddings import EmbeddingService
-from app.rag.llm import LLMService, REFUSAL_MESSAGE
+from app.rag.llm import LLMService, REFUSAL_MESSAGE, is_ungrounded_llm_answer
 from app.rag.parser import extract_text_from_bytes
 from app.rag.query_analyzer import QueryAnalyzer
 from app.rag.reranker import RerankerService
 from app.rag.retriever import HybridRetriever
+from app.rag.tokenizer import (
+    extract_article_refs,
+    extract_legal_compounds,
+    extract_substantive_tokens,
+)
 from app.rag.url_importer import fetch_official_legal_url
 from app.schemas import (
     ChatRequest,
@@ -31,6 +36,14 @@ from app.schemas import (
 def _make_doc_id(so_hieu: str, filename: str) -> str:
     seed = f"{so_hieu.strip().lower()}::{filename.strip().lower()}"
     return hashlib.sha1(seed.encode("utf-8")).hexdigest()[:12]
+
+
+def _is_standalone_subquery(sq: str) -> bool:
+    return bool(
+        extract_legal_compounds(sq)
+        or extract_article_refs(sq)
+        or len(extract_substantive_tokens(sq)) >= 3
+    )
 
 
 class LegalRAGPipeline:
@@ -163,7 +176,7 @@ class LegalRAGPipeline:
                 "mau_nd_168_2024_gtdb.txt",
                 DocumentCreateMeta(
                     so_hieu="168/2024/NĐ-CP",
-                    ten_van_ban="[Mẫu kiểm thử] Nghị định 168/2024/NĐ-CP về xử phạt VPHC & trừ điểm GPLX",
+                    ten_van_ban="[Mẫu kiểm thử] Nghị định 168/2024/NĐ-CP về xử phạt VPHC và trừ điểm GPLX",
                     loai_van_ban="Nghị định",
                     linh_vuc="tai_nguyen_giao_thong",
                     ngay_ban_hanh="2024-12-26",
@@ -245,41 +258,75 @@ class LegalRAGPipeline:
             linh_vuc,
         )
 
-        # Gộp ứng viên & loại trùng lặp theo chunk_id (giữ điểm tốt nhất của từng chunk)
-        merged: dict[str, RetrievedChunkScore] = {}
+        # Gộp ứng viên & loại trùng lặp theo chunk_id (chỉ nhận điểm sub-query cho ý độc lập đủ ngữ cảnh)
+        threshold = self.settings.rerank_confidence_threshold
+        candidate_pool: dict[str, RetrievedChunkScore] = {}
+        best_sub_scores: dict[str, float] = {}
+        sub_top1_ids: set[str] = set()
         for sq, items in zip(sub_queries, batches):
             per_sub_reranked = await self.reranker.rerank(sq, items, top_k=max(3, top_k))
             for item in per_sub_reranked:
-                existing = merged.get(item.chunk_id)
+                existing = candidate_pool.get(item.chunk_id)
                 if existing is None or item.rerank_score > existing.rerank_score:
-                    merged[item.chunk_id] = item
+                    candidate_pool[item.chunk_id] = item
 
-        # Chấm điểm bổ sung trên câu hỏi gốc để cân bằng thứ tự tổng thể
-        candidates = list(merged.values())
+            if _is_standalone_subquery(sq) or len(sub_queries) == 1:
+                for item in per_sub_reranked:
+                    prev = best_sub_scores.get(item.chunk_id, 0.0)
+                    if item.rerank_score > prev:
+                        best_sub_scores[item.chunk_id] = item.rerank_score
+                if per_sub_reranked:
+                    top_item = per_sub_reranked[0]
+                    matched_top = (
+                        extract_legal_compounds(sq)
+                        & extract_legal_compounds(top_item.content)
+                    )
+                    if top_item.rerank_score >= threshold and (
+                        matched_top or top_item.rerank_score >= threshold + 0.06
+                    ):
+                        sub_top1_ids.add(top_item.chunk_id)
+
+        # Chấm điểm trên câu hỏi gốc để cân bằng thứ tự tổng thể
+        candidates = list(candidate_pool.values())
         if not candidates:
             return is_scenario, sub_queries, []
 
-        final_reranked = await self.reranker.rerank(query, candidates, top_k=top_k)
+        full_scored = await self.reranker.rerank(query, candidates, top_k=len(candidates))
 
-        # Nếu là tình huống đa ý định, bảo đảm giữ lại top-1 của mỗi ý có điểm >= ngưỡng
-        if is_scenario and len(sub_queries) > 1:
-            selected: dict[str, RetrievedChunkScore] = {c.chunk_id: c for c in final_reranked}
-            for item in sorted(candidates, key=lambda x: x.rerank_score, reverse=True):
-                if len(selected) >= top_k:
-                    break
-                if item.chunk_id not in selected and item.rerank_score >= self.settings.rerank_confidence_threshold:
-                    selected[item.chunk_id] = item
-            # Ưu tiên giữ ứng viên tốt nhất của từng câu hỏi con ngay cả khi điểm global bị loãng
-            for sq, items in zip(sub_queries, batches):
-                if not items:
-                    continue
-                top_sub = await self.reranker.rerank(sq, items, top_k=1)
-                if top_sub and top_sub[0].rerank_score >= self.settings.rerank_confidence_threshold:
-                    selected[top_sub[0].chunk_id] = top_sub[0]
-            ordered = sorted(selected.values(), key=lambda x: (x.rerank_score, x.rrf_score), reverse=True)
-            return is_scenario, sub_queries, ordered[: max(top_k, len(sub_queries))]
+        if not is_scenario or len(sub_queries) <= 1:
+            return is_scenario, sub_queries, full_scored[:top_k]
 
-        return is_scenario, sub_queries, final_reranked
+        # Với tình huống đa ý định, kết hợp điểm câu hỏi gốc với điểm sub-query độc lập
+        # để một mệnh đề phụ ngắn không tự vượt ngưỡng khi câu hỏi gốc hoàn toàn lệch chủ đề
+        adjusted_by_id: dict[str, RetrievedChunkScore] = {}
+        for chunk in full_scored:
+            f_score = chunk.rerank_score
+            s_score = best_sub_scores.get(chunk.chunk_id, 0.0)
+            if s_score >= threshold and f_score >= 0.08:
+                eff = max(f_score, round(0.8 * s_score + 0.2 * f_score, 4))
+            else:
+                eff = f_score
+            adjusted_by_id[chunk.chunk_id] = chunk.model_copy(update={"rerank_score": eff})
+
+        ordered_all = sorted(
+            adjusted_by_id.values(),
+            key=lambda x: (x.rerank_score, x.rrf_score),
+            reverse=True,
+        )
+        selected: dict[str, RetrievedChunkScore] = {
+            c.chunk_id: c for c in ordered_all[:top_k]
+        }
+        for cid in sub_top1_ids:
+            cand = adjusted_by_id.get(cid)
+            if cand is not None and cand.rerank_score >= threshold:
+                selected[cid] = cand
+
+        ordered = sorted(
+            selected.values(),
+            key=lambda x: (x.rerank_score, x.rrf_score),
+            reverse=True,
+        )
+        return is_scenario, sub_queries, ordered[: max(top_k, len(sub_queries))]
 
     async def answer(self, request: ChatRequest, log: bool = True) -> ChatResponse:
         start = time.perf_counter()
@@ -359,6 +406,54 @@ class LegalRAGPipeline:
         answer_text, used_provider = await asyncio.to_thread(
             self.llm.generate_answer_with_meta, request.query, citations, sub_queries
         )
+
+        # Đồng bộ trạng thái từ chối nếu chính LLM kết luận toàn bộ căn cứ không liên quan câu hỏi
+        ungrounded, cleaned_text = is_ungrounded_llm_answer(answer_text)
+        if ungrounded:
+            if request.enable_crag:
+                used_crag, crag_text = await asyncio.to_thread(
+                    self.llm.generate_crag_answer, request.query
+                )
+                if used_crag:
+                    latency_ms = round((time.perf_counter() - start) * 1000, 2)
+                    resp = ChatResponse(
+                        answer=crag_text,
+                        mode="hybrid",
+                        refused=False,
+                        used_crag=True,
+                        is_scenario=is_scenario,
+                        sub_queries=sub_queries,
+                        citations=[],
+                        retrieved_chunks=kept,
+                        latency_ms=latency_ms,
+                        llm_provider=used_provider,
+                    )
+                    if log:
+                        self.store.log_chat(
+                            request.query, "hybrid", False, True, sub_queries, crag_text, latency_ms
+                        )
+                    return resp
+
+            refusal_text = f"{cleaned_text}\n\n{REFUSAL_MESSAGE}" if cleaned_text else REFUSAL_MESSAGE
+            latency_ms = round((time.perf_counter() - start) * 1000, 2)
+            resp = ChatResponse(
+                answer=refusal_text,
+                mode="hybrid",
+                refused=True,
+                used_crag=False,
+                is_scenario=is_scenario,
+                sub_queries=sub_queries,
+                citations=[],
+                retrieved_chunks=kept,
+                latency_ms=latency_ms,
+                llm_provider=used_provider,
+            )
+            if log:
+                self.store.log_chat(
+                    request.query, "hybrid", True, False, sub_queries, refusal_text, latency_ms
+                )
+            return resp
+
         latency_ms = round((time.perf_counter() - start) * 1000, 2)
 
         resp = ChatResponse(

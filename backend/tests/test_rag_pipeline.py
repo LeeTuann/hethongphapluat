@@ -879,3 +879,119 @@ def test_url_importer_handles_extensionless_congbaocdn_pdf(monkeypatch):
     assert doc.so_hieu == "HP-2013"
     assert doc.loai_van_ban == "Hiến pháp"
     assert "Điều 1." in doc.text
+
+
+def test_labor_law_scenario_refused_against_traffic_corpus_and_answered_when_loaded(
+    tmp_path: Path,
+):
+    from app.schemas import RetrievedChunkScore
+
+    pipeline = _make_pipeline(tmp_path)
+    query = (
+        'Công ty X đơn phương chấm dứt hợp đồng lao động không xác định thời hạn '
+        'với chị B với lý do "không phù hợp văn hóa công ty" mà không có căn cứ đánh giá '
+        'mức độ hoàn thành công việc theo quy chế, đồng thời chỉ báo trước cho chị B đúng 3 ngày.'
+    )
+
+    # 1. Kiểm tra trực tiếp điểm lexical khi local_onnx trả vector_score cao giả tạo cho Điều 1 & Điều 48 NĐ 168
+    chunks_168 = pipeline.store.list_chunks(only_effective=True)
+    target_articles = [c for c in chunks_168 if c.dieu in ("Điều 1", "Điều 48")]
+    assert target_articles
+    for chunk in target_articles:
+        scored = RetrievedChunkScore(
+            chunk_id=chunk.chunk_id,
+            doc_id=chunk.doc_id,
+            so_hieu="168/2024/NĐ-CP",
+            ten_van_ban="NĐ 168/2024/NĐ-CP",
+            linh_vuc="tai_nguyen_giao_thong",
+            dieu=chunk.dieu,
+            khoan=chunk.khoan,
+            trang_thai="con_hieu_luc",
+            source_url="https://vbpl.vn",
+            content=chunk.content,
+            vector_score=0.85,
+            bm25_score=6.0,
+        )
+        lex_score = pipeline.reranker._lexical_score(query, scored)
+        assert lex_score < pipeline.settings.rerank_confidence_threshold, (
+            f"{chunk.dieu} score {lex_score} vượt ngưỡng {pipeline.settings.rerank_confidence_threshold}"
+        )
+
+    # 2. Toàn bộ pipeline phải từ chối trả lời khi kho chỉ có Luật Giao thông
+    resp_refused = asyncio.run(
+        pipeline.answer(
+            ChatRequest(query=query, mode="hybrid", linh_vuc="", only_effective=True, top_k=5),
+            log=False,
+        )
+    )
+    assert resp_refused.refused is True
+    assert resp_refused.citations == []
+
+    # 3. Khi nạp Bộ luật Lao động (18/VBHN-VPQH), cùng câu hỏi phải trả về đúng Điều 36
+    labor_meta = DocumentCreateMeta(
+        so_hieu="18/VBHN-VPQH",
+        ten_van_ban="Bộ luật Lao động (Văn bản hợp nhất 2026)",
+        loai_van_ban="Văn bản hợp nhất",
+        linh_vuc="thuong_mai_kinh_te",
+        trang_thai="con_hieu_luc",
+        source_url="https://congbao.chinhphu.vn",
+    )
+    pipeline.ingest_text(
+        "mau_blld_18_vbhn.txt",
+        "Chương III\nHỢP ĐỒNG LAO ĐỘNG\n\n"
+        "Điều 36. Quyền đơn phương chấm dứt hợp đồng lao động của người sử dụng lao động\n"
+        "1. Người sử dụng lao động có quyền đơn phương chấm dứt hợp đồng lao động khi người lao động "
+        "thường xuyên không hoàn thành công việc theo hợp đồng lao động được xác định theo tiêu chí "
+        "đánh giá mức độ hoàn thành công việc trong quy chế của người sử dụng lao động.\n"
+        "2. Khi đơn phương chấm dứt hợp đồng lao động, người sử dụng lao động phải báo trước cho người lao động "
+        "ít nhất 45 ngày đối với hợp đồng lao động không xác định thời hạn.\n",
+        labor_meta,
+    )
+    resp_answered = asyncio.run(
+        pipeline.answer(
+            ChatRequest(query=query, mode="hybrid", linh_vuc="", only_effective=True, top_k=5),
+            log=False,
+        )
+    )
+    assert resp_answered.refused is False
+    assert any(
+        c.so_hieu == "18/VBHN-VPQH" and c.dieu == "Điều 36"
+        for c in resp_answered.citations
+    )
+
+
+def test_ungrounded_llm_answer_flips_to_refused_without_wrong_domain_citations(
+    tmp_path: Path, monkeypatch
+):
+    from app.rag.llm import is_ungrounded_llm_answer
+
+    ungrounded, cleaned = is_ungrounded_llm_answer(
+        "Do đó, các đoạn căn cứ được cung cấp hoàn toàn không chứa thông tin hay quy định pháp luật "
+        "liên quan đến việc đơn phương chấm dứt hợp đồng lao động."
+    )
+    assert ungrounded is True
+    assert "hoàn toàn không chứa thông tin" in cleaned
+
+    pipeline = _make_pipeline(tmp_path)
+    monkeypatch.setattr(
+        pipeline.llm,
+        "generate_answer_with_meta",
+        lambda q, c, sq: (
+            "[KHÔNG_ĐỦ_CĂN_CỨ] Các văn bản được cung cấp chỉ quy định về giao thông đường bộ.",
+            "gemini",
+        ),
+    )
+    resp = asyncio.run(
+        pipeline.answer(
+            ChatRequest(
+                query="Mức phạt vượt đèn đỏ xe máy hiện hành là bao nhiêu?",
+                mode="hybrid",
+                only_effective=True,
+                top_k=5,
+            ),
+            log=False,
+        )
+    )
+    assert resp.refused is True
+    assert resp.citations == []
+    assert "[KHÔNG_ĐỦ_CĂN_CỨ]" not in resp.answer

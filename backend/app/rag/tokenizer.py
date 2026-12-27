@@ -34,6 +34,10 @@ LEGAL_COMPOUNDS: tuple[str, ...] = (
     "tai nạn giao thông",
     "phạt tiền",
     "hợp đồng lao động",
+    "chấm dứt hợp đồng lao động",
+    "thời hạn báo trước",
+    "kỷ luật lao động",
+    "tiền lương",
     "hợp đồng thử việc",
     "người lao động",
     "người sử dụng lao động",
@@ -189,6 +193,23 @@ STOPWORDS: frozenset[str] = frozenset(
     }
 )
 
+NON_TOPICAL_COMPOUNDS: frozenset[str] = frozenset({"còn_hiệu_lực", "hết_hiệu_lực"})
+
+# Các âm tiết / cụm từ hành chính xuất hiện ở hầu hết mọi văn bản pháp luật,
+# không được tính làm bằng chứng khớp chủ đề độc lập trong bước rerank.
+GENERIC_LEGAL_SYLLABLES: frozenset[str] = frozenset(
+    {
+        "không", "căn", "cứ", "căn_cứ", "quy", "định", "quy_định", "chế",
+        "văn", "bản", "văn_bản", "mức", "độ", "mức_độ", "hành", "vi",
+        "cá", "nhân", "tổ", "chức", "trường", "hợp", "áp", "dụng",
+        "thực", "hiện", "thời", "hạn", "ngày", "tháng", "năm", "giờ",
+        "việc", "làm", "công", "ty", "người", "bên", "phía", "lý", "do",
+        "đúng", "chỉ", "trước", "sau", "trên", "dưới", "theo", "khác",
+        "cụ", "thể", "liên", "quan", "phạm", "điều", "khoản", "chương",
+        "mục", "luật", "nghị", "thông", "tư", "phần", "nội", "dung",
+    }
+)
+
 
 def normalize_text(text: str) -> str:
     text = unicodedata.normalize("NFC", text or "").lower()
@@ -234,3 +255,28 @@ def extract_article_refs(text: str) -> list[str]:
     norm = normalize_text(text)
     matches = re.findall(r"\bđiều\s+(\d+)\b", norm)
     return [f"Điều {m}" for m in dict.fromkeys(matches)]
+
+
+def extract_legal_compounds(text: str) -> set[str]:
+    """Trích xuất các cụm thuật ngữ pháp lý chuyên ngành có mặt trong văn bản (bỏ cụm trạng thái hiệu lực)."""
+    norm = normalize_text(text)
+    if not norm:
+        return set()
+    return {
+        phrase.replace(" ", "_")
+        for phrase in LEGAL_COMPOUNDS
+        if phrase in norm
+    } - NON_TOPICAL_COMPOUNDS
+
+
+def extract_substantive_tokens(text: str) -> set[str]:
+    """Lọc ra các token mang nội dung chuyên biệt, loại bỏ âm tiết hành chính chung chung và số nguyên trần."""
+    tokens = tokenize_vietnamese(text, drop_stopwords=True)
+    return {
+        t
+        for t in tokens
+        if t not in GENERIC_LEGAL_SYLLABLES
+        and t not in NON_TOPICAL_COMPOUNDS
+        and not t.isdigit()
+        and len(t) > 1
+    }

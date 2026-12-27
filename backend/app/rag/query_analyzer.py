@@ -4,7 +4,11 @@ import re
 
 from app.config import Settings
 from app.rag.retry import call_with_retry
-from app.rag.tokenizer import normalize_text
+from app.rag.tokenizer import (
+    extract_legal_compounds,
+    extract_substantive_tokens,
+    normalize_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +134,19 @@ class QueryAnalyzer:
 
         if not sub_queries:
             return [expand_legal_terms(query)]
+
+        # Neo ngữ cảnh pháp lý chính cho các mệnh đề con quá ngắn/phụ thuộc (vd: "chỉ báo trước 3 ngày")
+        primary_compounds = [c.replace("_", " ") for c in sorted(extract_legal_compounds(query))]
+        if primary_compounds:
+            anchor = "; ".join(primary_compounds[:2])
+            anchored: list[str] = []
+            for sq in sub_queries:
+                if not extract_legal_compounds(sq) and len(extract_substantive_tokens(sq)) < 3:
+                    anchored.append(f"{sq} ({anchor})")
+                else:
+                    anchored.append(sq)
+            sub_queries = anchored
+
         return sub_queries[:5]
 
     def analyze(self, query: str) -> tuple[bool, list[str]]:

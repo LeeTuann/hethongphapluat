@@ -1,9 +1,11 @@
 import logging
+import re
 
 import httpx
 
 from app.config import Settings
 from app.rag.retry import call_with_retry
+from app.rag.tokenizer import normalize_text
 from app.schemas import Citation
 
 logger = logging.getLogger(__name__)
@@ -20,9 +22,33 @@ SYSTEM_PROMPT = (
     "1. CHỈ trả lời dựa trên các đoạn căn cứ được cung cấp bên dưới. Tuyệt đối KHÔNG tự bịa số Điều, Khoản hoặc mức phạt.\n"
     "2. Sau mỗi ý hoặc căn cứ pháp lý, BẮT BUỘC trích dẫn nguồn theo đúng định dạng [Nguồn 1], [Nguồn 2]...\n"
     "3. Nếu câu hỏi là tình huống gồm nhiều hành vi, hãy tách thành từng mục rõ ràng (Hành vi 1, Hành vi 2...).\n"
-    "4. Nếu các đoạn căn cứ không đủ để kết luận, hãy nêu rõ giới hạn thay vì suy diễn.\n"
+    "4. Nếu TẤT CẢ các đoạn căn cứ được cung cấp đều thuộc lĩnh vực khác hoặc hoàn toàn KHÔNG chứa quy định nào liên quan đến câu hỏi, hãy bắt đầu câu trả lời bằng đúng nhãn [KHÔNG_ĐỦ_CĂN_CỨ] rồi giải thích ngắn gọn giới hạn. Nếu có ít nhất một phần căn cứ liên quan thì trả lời phần có căn cứ và nêu rõ giới hạn cho phần còn thiếu (không dùng nhãn [KHÔNG_ĐỦ_CĂN_CỨ]).\n"
     "5. Trình bày ngắn gọn, rõ ràng, dễ đối chiếu bằng tiếng Việt chuẩn."
 )
+
+UNGROUNDED_MARKER_RE = re.compile(r"\[\s*kh[ôo]ng[_\s]+đ[ủu][_\s]+c[ăa]n[_\s]+c[ứu]\s*\]", re.IGNORECASE)
+UNGROUNDED_PHRASES: tuple[str, ...] = (
+    "hoàn toàn không chứa thông tin",
+    "hoàn toàn không chứa quy định",
+    "không chứa bất kỳ thông tin hay quy định",
+    "không chứa bất kỳ quy định pháp luật nào liên quan",
+)
+
+
+def is_ungrounded_llm_answer(answer_text: str) -> tuple[bool, str]:
+    """Phát hiện khi LLM kết luận toàn bộ căn cứ truy xuất được không liên quan câu hỏi."""
+    raw = (answer_text or "").strip()
+    if not raw:
+        return False, raw
+
+    has_marker = bool(UNGROUNDED_MARKER_RE.search(raw))
+    norm = normalize_text(raw)
+    has_phrase = any(phrase in norm for phrase in UNGROUNDED_PHRASES)
+    if not has_marker and not has_phrase:
+        return False, raw
+
+    cleaned = UNGROUNDED_MARKER_RE.sub("", raw).lstrip(" :-\t\r\n").strip()
+    return True, cleaned
 
 GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
