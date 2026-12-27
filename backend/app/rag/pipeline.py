@@ -7,6 +7,7 @@ from pathlib import Path
 from app.config import PROJECT_ROOT, Settings
 from app.db.store import MetadataStore
 from app.rag.chunker import fixed_size_chunk, legal_structure_chunk
+from app.rag.domains import DEFAULT_DOMAIN_ID, normalize_domain_id
 from app.rag.embeddings import EmbeddingService
 from app.rag.llm import LLMService, REFUSAL_MESSAGE
 from app.rag.parser import extract_text_from_bytes
@@ -108,7 +109,7 @@ class LegalRAGPipeline:
             so_hieu=so_hieu,
             ten_van_ban=ten_van_ban,
             loai_van_ban=req.loai_van_ban.strip() or fetched.loai_van_ban or "Nghị định",
-            linh_vuc=req.linh_vuc.strip() or "giao_thong",
+            linh_vuc=normalize_domain_id(req.linh_vuc or DEFAULT_DOMAIN_ID),
             ngay_ban_hanh=req.ngay_ban_hanh.strip() or fetched.ngay_ban_hanh,
             ngay_hieu_luc=req.ngay_hieu_luc.strip() or fetched.ngay_hieu_luc,
             trang_thai=req.trang_thai,
@@ -143,7 +144,7 @@ class LegalRAGPipeline:
                 so_hieu=str(entry["so_hieu"]),
                 ten_van_ban=str(entry["ten_van_ban"]),
                 loai_van_ban=str(entry.get("loai_van_ban", "Nghị định")),
-                linh_vuc=str(entry.get("linh_vuc", "giao_thong")),
+                linh_vuc=normalize_domain_id(str(entry.get("linh_vuc", DEFAULT_DOMAIN_ID))),
                 ngay_ban_hanh=str(entry.get("ngay_ban_hanh", "")),
                 ngay_hieu_luc=str(entry.get("ngay_hieu_luc", "")),
                 trang_thai=entry.get("trang_thai", "con_hieu_luc"),
@@ -164,7 +165,7 @@ class LegalRAGPipeline:
                     so_hieu="168/2024/NĐ-CP",
                     ten_van_ban="[Mẫu kiểm thử] Nghị định 168/2024/NĐ-CP về xử phạt VPHC & trừ điểm GPLX",
                     loai_van_ban="Nghị định",
-                    linh_vuc="giao_thong",
+                    linh_vuc="tai_nguyen_giao_thong",
                     ngay_ban_hanh="2024-12-26",
                     ngay_hieu_luc="2025-01-01",
                     trang_thai="con_hieu_luc",
@@ -178,7 +179,7 @@ class LegalRAGPipeline:
                     so_hieu="100/2019/NĐ-CP",
                     ten_van_ban="[Mẫu cũ - Hết hiệu lực] Nghị định 100/2019/NĐ-CP về xử phạt VPHC giao thông",
                     loai_van_ban="Nghị định",
-                    linh_vuc="giao_thong",
+                    linh_vuc="tai_nguyen_giao_thong",
                     ngay_ban_hanh="2019-12-30",
                     ngay_hieu_luc="2020-01-01",
                     trang_thai="het_hieu_luc",
@@ -217,6 +218,7 @@ class LegalRAGPipeline:
                 chunk_id=c.chunk_id,
                 so_hieu=c.so_hieu,
                 ten_van_ban=c.ten_van_ban,
+                linh_vuc=c.linh_vuc,
                 dieu=c.dieu,
                 khoan=c.khoan,
                 trang_thai=c.trang_thai,
@@ -228,7 +230,7 @@ class LegalRAGPipeline:
         ]
 
     async def _retrieve_and_rerank_hybrid(
-        self, query: str, only_effective: bool, top_k: int
+        self, query: str, only_effective: bool, top_k: int, linh_vuc: str = ""
     ) -> tuple[bool, list[str], list[RetrievedChunkScore]]:
         is_scenario, sub_queries = self.query_analyzer.analyze(query)
 
@@ -240,6 +242,7 @@ class LegalRAGPipeline:
             "hybrid",
             only_effective,
             self.settings.top_k_retrieve,
+            linh_vuc,
         )
 
         # Gộp ứng viên & loại trùng lặp theo chunk_id (giữ điểm tốt nhất của từng chunk)
@@ -290,6 +293,7 @@ class LegalRAGPipeline:
                 "vector",
                 request.only_effective,
                 request.top_k,
+                request.linh_vuc,
             )
             citations = self._to_citations(chunks)
             answer_text, used_provider = await asyncio.to_thread(
@@ -315,7 +319,7 @@ class LegalRAGPipeline:
             return resp
 
         is_scenario, sub_queries, chunks = await self._retrieve_and_rerank_hybrid(
-            request.query, request.only_effective, request.top_k
+            request.query, request.only_effective, request.top_k, request.linh_vuc
         )
         best_score = max((c.rerank_score for c in chunks), default=0.0)
         threshold = self.settings.rerank_confidence_threshold
@@ -375,9 +379,15 @@ class LegalRAGPipeline:
             )
         return resp
 
-    async def compare(self, query: str, only_effective: bool = True, top_k: int = 5) -> CompareResponse:
-        naive_req = ChatRequest(query=query, mode="naive", only_effective=only_effective, top_k=top_k)
-        hybrid_req = ChatRequest(query=query, mode="hybrid", only_effective=only_effective, top_k=top_k)
+    async def compare(
+        self, query: str, only_effective: bool = True, top_k: int = 5, linh_vuc: str = ""
+    ) -> CompareResponse:
+        naive_req = ChatRequest(
+            query=query, mode="naive", linh_vuc=linh_vuc, only_effective=only_effective, top_k=top_k
+        )
+        hybrid_req = ChatRequest(
+            query=query, mode="hybrid", linh_vuc=linh_vuc, only_effective=only_effective, top_k=top_k
+        )
         naive_resp, hybrid_resp = await asyncio.gather(
             self.answer(naive_req, log=False),
             self.answer(hybrid_req, log=False),

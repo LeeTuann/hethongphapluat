@@ -6,7 +6,13 @@ from typing import Iterator, Optional
 
 import numpy as np
 
-from app.schemas import ChunkItem, DocumentCreateMeta, DocumentInfo, TrangThaiHieuLuc
+from app.rag.domains import (
+    DEFAULT_DOMAIN_ID,
+    LEGAL_DOMAINS,
+    LEGACY_DOMAIN_ALIASES,
+    normalize_domain_id,
+)
+from app.schemas import ChunkItem, DocumentCreateMeta, DocumentInfo, LegalDomainInfo, TrangThaiHieuLuc
 
 
 class MetadataStore:
@@ -60,13 +66,21 @@ class MetadataStore:
 
             conn.executescript(
                 """
+                CREATE TABLE IF NOT EXISTS legal_domains (
+                    domain_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    representative_laws TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    sort_order INTEGER NOT NULL DEFAULT 0
+                );
+
                 CREATE TABLE IF NOT EXISTS documents (
                     doc_id TEXT PRIMARY KEY,
                     replaced_by_doc_id TEXT NULL,
                     so_hieu TEXT NOT NULL UNIQUE,
                     ten_van_ban TEXT NOT NULL,
                     loai_van_ban TEXT NOT NULL DEFAULT 'Nghị định',
-                    linh_vuc TEXT NOT NULL DEFAULT 'giao_thong',
+                    linh_vuc TEXT NOT NULL DEFAULT 'tai_nguyen_giao_thong',
                     ngay_ban_hanh TEXT NOT NULL DEFAULT '',
                     ngay_hieu_luc TEXT NOT NULL DEFAULT '',
                     trang_thai TEXT NOT NULL DEFAULT 'con_hieu_luc',
@@ -95,6 +109,9 @@ class MetadataStore:
 
                 CREATE INDEX IF NOT EXISTS idx_documents_trang_thai
                 ON documents (trang_thai);
+
+                CREATE INDEX IF NOT EXISTS idx_documents_linh_vuc
+                ON documents (linh_vuc);
 
                 CREATE TABLE IF NOT EXISTS chat_logs (
                     log_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -126,6 +143,30 @@ class MetadataStore:
                 );
                 """
             )
+
+            # Seed chuẩn 7 nhóm pháp luật Việt Nam vào bảng danh mục 3NF legal_domains
+            conn.executemany(
+                """
+                INSERT INTO legal_domains (domain_id, name, representative_laws, description, sort_order)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(domain_id) DO UPDATE SET
+                    name = excluded.name,
+                    representative_laws = excluded.representative_laws,
+                    description = excluded.description,
+                    sort_order = excluded.sort_order
+                """,
+                [
+                    (d.domain_id, d.name, d.representative_laws, d.description, d.sort_order)
+                    for d in LEGAL_DOMAINS
+                ],
+            )
+
+            # Chuẩn hóa tự động các mã lĩnh vực cũ (giao_thong -> tai_nguyen_giao_thong, lao_dong -> kinh_te_lao_dong...)
+            for legacy_key, target_id in LEGACY_DOMAIN_ALIASES.items():
+                conn.execute(
+                    "UPDATE documents SET linh_vuc = ? WHERE lower(linh_vuc) = ?",
+                    (target_id, legacy_key),
+                )
 
     def get_chunk_embeddings(self, chunk_ids: list[str], model_key: str) -> dict[str, list[float]]:
         if not chunk_ids:
@@ -182,6 +223,7 @@ class MetadataStore:
 
     def upsert_document(self, doc_id: str, filename: str, meta: DocumentCreateMeta) -> DocumentInfo:
         created_at = datetime.now(timezone.utc).isoformat()
+        normalized_domain = normalize_domain_id(meta.linh_vuc)
         with self._connect() as conn:
             replaced_by_id = self._resolve_replacement_doc_id(conn, meta.van_ban_thay_the, doc_id)
             conn.execute(
@@ -208,7 +250,7 @@ class MetadataStore:
                     meta.so_hieu,
                     meta.ten_van_ban,
                     meta.loai_van_ban,
-                    meta.linh_vuc,
+                    normalized_domain,
                     meta.ngay_ban_hanh,
                     meta.ngay_hieu_luc,
                     meta.trang_thai,
@@ -284,11 +326,48 @@ class MetadataStore:
         LEFT JOIN documents rep ON d.replaced_by_doc_id = rep.doc_id
     """
 
-    def list_documents(self) -> list[DocumentInfo]:
+    def list_documents(self, linh_vuc: Optional[str] = None) -> list[DocumentInfo]:
         with self._connect() as conn:
             counts_map = self._get_chunk_counts(conn)
-            rows = conn.execute(f"{self._DOC_SELECT_SQL} ORDER BY d.created_at DESC").fetchall()
+            if linh_vuc and linh_vuc.strip():
+                domain_id = normalize_domain_id(linh_vuc)
+                rows = conn.execute(
+                    f"{self._DOC_SELECT_SQL} WHERE d.linh_vuc = ? ORDER BY d.created_at DESC",
+                    (domain_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(f"{self._DOC_SELECT_SQL} ORDER BY d.created_at DESC").fetchall()
             return [self._row_to_doc(r, counts_map.get(r["doc_id"], {})) for r in rows]
+
+    def list_domains_with_counts(self) -> list[LegalDomainInfo]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    ld.domain_id,
+                    ld.name,
+                    ld.representative_laws,
+                    ld.description,
+                    COUNT(DISTINCT d.doc_id) AS document_count,
+                    COUNT(c.chunk_id) AS chunk_count
+                FROM legal_domains ld
+                LEFT JOIN documents d ON d.linh_vuc = ld.domain_id
+                LEFT JOIN chunks c ON c.doc_id = d.doc_id AND c.strategy = 'structure'
+                GROUP BY ld.domain_id, ld.name, ld.representative_laws, ld.description, ld.sort_order
+                ORDER BY ld.sort_order ASC
+                """
+            ).fetchall()
+            return [
+                LegalDomainInfo(
+                    domain_id=str(r["domain_id"]),
+                    name=str(r["name"]),
+                    representative_laws=str(r["representative_laws"]),
+                    description=str(r["description"]),
+                    document_count=int(r["document_count"] or 0),
+                    chunk_count=int(r["chunk_count"] or 0),
+                )
+                for r in rows
+            ]
 
     def get_document(self, doc_id: str) -> Optional[DocumentInfo]:
         with self._connect() as conn:
@@ -348,7 +427,7 @@ class MetadataStore:
             SELECT
                 c.chunk_id, c.doc_id, c.strategy, c.chuong, c.dieu, c.khoan,
                 c.is_table, c.chunk_index, c.content,
-                d.so_hieu, d.ten_van_ban, d.trang_thai, d.source_url
+                d.so_hieu, d.ten_van_ban, d.linh_vuc, d.trang_thai, d.source_url
             FROM chunks c
             INNER JOIN documents d ON c.doc_id = d.doc_id
         """
@@ -365,6 +444,7 @@ class MetadataStore:
                     strategy=r["strategy"],
                     so_hieu=r["so_hieu"],
                     ten_van_ban=r["ten_van_ban"],
+                    linh_vuc=r["linh_vuc"] or DEFAULT_DOMAIN_ID,
                     chuong=r["chuong"],
                     dieu=r["dieu"],
                     khoan=r["khoan"],

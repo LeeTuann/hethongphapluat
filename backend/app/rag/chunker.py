@@ -1,5 +1,6 @@
 import re
 
+from app.rag.domains import normalize_domain_id
 from app.schemas import ChunkItem, DocumentCreateMeta
 
 CHUONG_RE = re.compile(
@@ -57,6 +58,7 @@ def fixed_size_chunk(
                     strategy="fixed",
                     so_hieu=meta.so_hieu,
                     ten_van_ban=meta.ten_van_ban,
+                    linh_vuc=normalize_domain_id(meta.linh_vuc),
                     chuong="",
                     dieu="",
                     khoan="",
@@ -233,6 +235,7 @@ def legal_structure_chunk(
                     strategy="structure",
                     so_hieu=meta.so_hieu,
                     ten_van_ban=meta.ten_van_ban,
+                    linh_vuc=normalize_domain_id(meta.linh_vuc),
                     chuong=ctx,
                     dieu=current_dieu_short,
                     khoan="",
@@ -322,6 +325,7 @@ def legal_structure_chunk(
                         strategy="structure",
                         so_hieu=meta.so_hieu,
                         ten_van_ban=meta.ten_van_ban,
+                        linh_vuc=normalize_domain_id(meta.linh_vuc),
                         chuong=ctx,
                         dieu=current_dieu_short,
                         khoan=khoan_label,
@@ -397,6 +401,7 @@ def legal_structure_chunk(
                 strategy="structure",
                 so_hieu=meta.so_hieu,
                 ten_van_ban=meta.ten_van_ban,
+                linh_vuc=normalize_domain_id(meta.linh_vuc),
                 chuong="",
                 dieu="",
                 khoan="",

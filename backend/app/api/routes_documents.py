@@ -4,12 +4,15 @@ import sqlite3
 import httpx
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 
+from app.rag.domains import OFFICIAL_LAW_CATALOG, normalize_domain_id
 from app.schemas import (
     ChunkItem,
     DocumentCreateMeta,
     DocumentImportUrlRequest,
     DocumentInfo,
     DocumentStatusUpdate,
+    LegalDomainInfo,
+    OfficialCatalogItem,
     TrangThaiHieuLuc,
 )
 
@@ -34,9 +37,46 @@ def verify_admin_key(
         )
 
 
+@router.get("/domains", response_model=list[LegalDomainInfo])
+def list_legal_domains(request: Request) -> list[LegalDomainInfo]:
+    return request.app.state.store.list_domains_with_counts()
+
+
+@router.get("/catalog", response_model=list[OfficialCatalogItem])
+def list_official_catalog(
+    request: Request,
+    linh_vuc: str = Query(default=""),
+) -> list[OfficialCatalogItem]:
+    loaded_so_hieu = {d.so_hieu.strip().upper() for d in request.app.state.store.list_documents()}
+    domain_filter = normalize_domain_id(linh_vuc) if linh_vuc.strip() else ""
+    items: list[OfficialCatalogItem] = []
+    for spec in OFFICIAL_LAW_CATALOG:
+        if domain_filter and spec.domain_id != domain_filter:
+            continue
+        items.append(
+            OfficialCatalogItem(
+                catalog_id=spec.catalog_id,
+                domain_id=spec.domain_id,
+                so_hieu=spec.so_hieu,
+                ten_van_ban=spec.ten_van_ban,
+                loai_van_ban=spec.loai_van_ban,
+                ngay_ban_hanh=spec.ngay_ban_hanh,
+                ngay_hieu_luc=spec.ngay_hieu_luc,
+                trang_thai=spec.trang_thai,
+                url=spec.url,
+                in_local_corpus=spec.in_local_corpus,
+                already_loaded=spec.so_hieu.strip().upper() in loaded_so_hieu,
+            )
+        )
+    return items
+
+
 @router.get("", response_model=list[DocumentInfo])
-def list_documents(request: Request) -> list[DocumentInfo]:
-    return request.app.state.store.list_documents()
+def list_documents(
+    request: Request,
+    linh_vuc: str = Query(default=""),
+) -> list[DocumentInfo]:
+    return request.app.state.store.list_documents(linh_vuc=linh_vuc or None)
 
 
 @router.post(
@@ -95,7 +135,7 @@ async def upload_document(
     so_hieu: str = Form(...),
     ten_van_ban: str = Form(...),
     loai_van_ban: str = Form("Nghị định"),
-    linh_vuc: str = Form("giao_thong"),
+    linh_vuc: str = Form("tai_nguyen_giao_thong"),
     ngay_ban_hanh: str = Form(""),
     ngay_hieu_luc: str = Form(""),
     trang_thai: TrangThaiHieuLuc = Form("con_hieu_luc"),

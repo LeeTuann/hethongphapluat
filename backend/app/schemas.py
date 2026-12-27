@@ -6,11 +6,34 @@ TrangThaiHieuLuc = Literal["con_hieu_luc", "het_hieu_luc", "sua_doi"]
 SearchMode = Literal["hybrid", "naive"]
 
 
+class LegalDomainInfo(BaseModel):
+    domain_id: str
+    name: str
+    representative_laws: str
+    description: str
+    document_count: int = 0
+    chunk_count: int = 0
+
+
+class OfficialCatalogItem(BaseModel):
+    catalog_id: str
+    domain_id: str
+    so_hieu: str
+    ten_van_ban: str
+    loai_van_ban: str
+    ngay_ban_hanh: str
+    ngay_hieu_luc: str
+    trang_thai: TrangThaiHieuLuc = "con_hieu_luc"
+    url: str
+    in_local_corpus: bool = False
+    already_loaded: bool = False
+
+
 class DocumentCreateMeta(BaseModel):
     so_hieu: str = Field(..., examples=["168/2024/NĐ-CP"])
     ten_van_ban: str = Field(..., examples=["Nghị định 168/2024/NĐ-CP về xử phạt VPHC giao thông đường bộ"])
     loai_van_ban: str = "Nghị định"
-    linh_vuc: str = "giao_thong"
+    linh_vuc: str = "tai_nguyen_giao_thong"
     ngay_ban_hanh: str = ""
     ngay_hieu_luc: str = ""
     trang_thai: TrangThaiHieuLuc = "con_hieu_luc"
@@ -36,7 +59,7 @@ class DocumentImportUrlRequest(BaseModel):
     so_hieu: str = ""
     ten_van_ban: str = ""
     loai_van_ban: str = ""
-    linh_vuc: str = "giao_thong"
+    linh_vuc: str = "tai_nguyen_giao_thong"
     ngay_ban_hanh: str = ""
     ngay_hieu_luc: str = ""
     trang_thai: TrangThaiHieuLuc = "con_hieu_luc"
@@ -50,6 +73,7 @@ class ChunkItem(BaseModel):
     strategy: Literal["structure", "fixed"]
     so_hieu: str
     ten_van_ban: str
+    linh_vuc: str = "tai_nguyen_giao_thong"
     chuong: str = ""
     dieu: str = ""
     khoan: str = ""
@@ -65,6 +89,7 @@ class RetrievedChunkScore(BaseModel):
     doc_id: str
     so_hieu: str
     ten_van_ban: str
+    linh_vuc: str = "tai_nguyen_giao_thong"
     dieu: str = ""
     khoan: str = ""
     trang_thai: str = "con_hieu_luc"
@@ -82,6 +107,7 @@ class Citation(BaseModel):
     chunk_id: str
     so_hieu: str
     ten_van_ban: str
+    linh_vuc: str = "tai_nguyen_giao_thong"
     dieu: str = ""
     khoan: str = ""
     trang_thai: str = "con_hieu_luc"
@@ -93,6 +119,7 @@ class Citation(BaseModel):
 class ChatRequest(BaseModel):
     query: str = Field(..., min_length=2, max_length=3000)
     mode: SearchMode = "hybrid"
+    linh_vuc: str = ""
     only_effective: bool = True
     enable_crag: bool = False
     top_k: int = Field(default=5, ge=1, le=12)
@@ -117,6 +144,7 @@ class ChatResponse(BaseModel):
 
 class CompareRequest(BaseModel):
     query: str = Field(..., min_length=2, max_length=3000)
+    linh_vuc: str = ""
     only_effective: bool = True
     top_k: int = Field(default=5, ge=1, le=10)
 

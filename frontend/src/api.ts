@@ -5,6 +5,8 @@ import {
   DocumentImportUrlPayload,
   DocumentInfo,
   HealthInfo,
+  LegalDomainInfo,
+  OfficialCatalogItem,
   SearchMode,
   TrangThaiHieuLuc,
 } from './types';
@@ -58,8 +60,18 @@ export async function fetchHealth(): Promise<HealthInfo> {
   return handleJson(await fetch('/api/health'));
 }
 
-export async function fetchDocuments(): Promise<DocumentInfo[]> {
-  return handleJson(await fetch('/api/documents'));
+export async function fetchLegalDomains(): Promise<LegalDomainInfo[]> {
+  return handleJson(await fetch('/api/documents/domains'));
+}
+
+export async function fetchOfficialCatalog(linhVuc = ''): Promise<OfficialCatalogItem[]> {
+  const qs = linhVuc ? `?linh_vuc=${encodeURIComponent(linhVuc)}` : '';
+  return handleJson(await fetch(`/api/documents/catalog${qs}`));
+}
+
+export async function fetchDocuments(linhVuc = ''): Promise<DocumentInfo[]> {
+  const qs = linhVuc ? `?linh_vuc=${encodeURIComponent(linhVuc)}` : '';
+  return handleJson(await fetch(`/api/documents${qs}`));
 }
 
 export async function seedSampleDocuments(): Promise<DocumentInfo[]> {
@@ -135,6 +147,7 @@ export async function fetchDocumentChunks(
 export async function sendChat(params: {
   query: string;
   mode: SearchMode;
+  linh_vuc?: string;
   only_effective: boolean;
   enable_crag: boolean;
   top_k: number;
@@ -150,6 +163,7 @@ export async function sendChat(params: {
 
 export async function runCompare(params: {
   query: string;
+  linh_vuc?: string;
   only_effective: boolean;
   top_k: number;
 }): Promise<CompareResponse> {

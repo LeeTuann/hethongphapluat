@@ -34,7 +34,8 @@ _CONTENT_XPATHS = (
     "//article",
 )
 _CDN_FILE_URL_RE = re.compile(
-    r"https://(?:congbaocdn\.chinhphu\.vn|datafiles\.chinhphu\.vn)/[^\s\"'<>]+\.(?:pdf|docx)",
+    r"https://(?:congbaocdn\.chinhphu\.vn/CongBaoCP/VanBan/[^\s\"'<>]+|"
+    r"(?:congbaocdn\.chinhphu\.vn|datafiles\.chinhphu\.vn)/[^\s\"'<>]+\.(?:pdf|docx))",
     re.IGNORECASE,
 )
 _BAN_HANH_PREFIX_RE = re.compile(
@@ -115,6 +116,8 @@ def _normalize_date(raw: str) -> str:
 
 def _infer_doc_type(so_hieu: str, title: str) -> str:
     combined = f"{so_hieu} {title}".lower()
+    if "hiến pháp" in combined or so_hieu.upper().startswith("HP-"):
+        return "Hiến pháp"
     if "bộ luật" in combined:
         return "Bộ luật"
     if "/qh" in combined or combined.strip().startswith("luật"):
@@ -239,6 +242,8 @@ def _extract_metadata_from_text(text: str) -> tuple[str, str, str]:
     head = (text or "")[:3000]
     so_hieu_match = _SO_HIEU_RE.search(head)
     so_hieu = so_hieu_match.group(1).upper() if so_hieu_match else ""
+    if not so_hieu and "HIẾN PHÁP" in head.upper() and "2013" in head:
+        so_hieu = "HP-2013"
 
     lines = [_clean_whitespace_line(ln) for ln in head.splitlines() if _clean_whitespace_line(ln)]
     title_parts: list[str] = []
@@ -342,11 +347,16 @@ def _collect_attachment_urls(tree, raw_html: str, page_url: str) -> tuple[list[s
             validated = validate_official_legal_url(resolved)
         except ValueError:
             return
-        low = urlparse(validated).path.lower()
+        parsed_v = urlparse(validated)
+        low = parsed_v.path.lower()
+        is_congbao_blob = (
+            (parsed_v.hostname or "").lower() == "congbaocdn.chinhphu.vn"
+            and "/congbaocp/vanban/" in low
+        )
         if low.endswith(".docx"):
             seen.add(validated)
             docx_urls.append(validated)
-        elif low.endswith(".pdf"):
+        elif low.endswith(".pdf") or is_congbao_blob:
             seen.add(validated)
             pdf_urls.append(validated)
 
@@ -443,8 +453,12 @@ def fetch_official_legal_url(url: str, max_bytes: int = 20 * 1024 * 1024) -> Fet
             group_failed = False
             for file_url in group:
                 try:
-                    f_final, _, f_bytes = _safe_get_bytes(client, file_url, max_bytes=max_bytes)
+                    f_final, f_ct, f_bytes = _safe_get_bytes(client, file_url, max_bytes=max_bytes)
                     fname = _safe_filename_from_url(f_final, fallback="attachment.pdf")
+                    if f_bytes.startswith(b"%PDF") and not fname.lower().endswith(".pdf"):
+                        fname += ".pdf"
+                    elif "wordprocessingml" in f_ct and not fname.lower().endswith(".docx"):
+                        fname += ".docx"
                     extracted = extract_text_from_bytes(fname, f_bytes)
                     if not first_name:
                         first_name = fname

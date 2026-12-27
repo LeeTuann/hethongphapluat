@@ -7,6 +7,7 @@ from rank_bm25 import BM25Okapi
 
 from app.config import Settings
 from app.db.store import MetadataStore
+from app.rag.domains import normalize_domain_id
 from app.rag.embeddings import EmbeddingService
 from app.rag.tokenizer import tokenize_vietnamese
 from app.schemas import ChunkItem, RetrievedChunkScore
@@ -157,6 +158,7 @@ class HybridRetriever:
                             "chunk_id": chunk.chunk_id,
                             "doc_id": chunk.doc_id,
                             "strategy": chunk.strategy,
+                            "linh_vuc": chunk.linh_vuc,
                             "trang_thai": chunk.trang_thai,
                         },
                     )
@@ -195,6 +197,7 @@ class HybridRetriever:
                             "chunk_id": chunk.chunk_id,
                             "doc_id": chunk.doc_id,
                             "strategy": chunk.strategy,
+                            "linh_vuc": chunk.linh_vuc,
                             "trang_thai": chunk.trang_thai,
                         },
                     )
@@ -249,11 +252,17 @@ class HybridRetriever:
                 logger.warning("Lỗi cập nhật trạng thái Qdrant cho doc_id=%s: %s", doc_id, exc)
 
     def _vector_search_with_vec(
-        self, q_vec: np.ndarray, strategy: str, only_effective: bool, top_k: int
+        self,
+        q_vec: np.ndarray,
+        strategy: str,
+        only_effective: bool,
+        top_k: int,
+        linh_vuc: str = "",
     ) -> list[tuple[str, float]]:
         chunk_map = self._chunks[strategy]
         if not chunk_map:
             return []
+        domain_filter = normalize_domain_id(linh_vuc) if linh_vuc and linh_vuc.strip() else ""
 
         if self.backend == "qdrant" and self.qdrant is not None:
             try:
@@ -262,6 +271,8 @@ class HybridRetriever:
                 must = [FieldCondition(key="strategy", match=MatchValue(value=strategy))]
                 if only_effective:
                     must.append(FieldCondition(key="trang_thai", match=MatchValue(value="con_hieu_luc")))
+                if domain_filter:
+                    must.append(FieldCondition(key="linh_vuc", match=MatchValue(value=domain_filter)))
                 hits = self.qdrant.query_points(
                     collection_name=self.settings.qdrant_collection,
                     query=q_vec.tolist(),
@@ -281,6 +292,8 @@ class HybridRetriever:
         for cid, chunk in chunk_map.items():
             if only_effective and chunk.trang_thai != "con_hieu_luc":
                 continue
+            if domain_filter and chunk.linh_vuc != domain_filter:
+                continue
             d_vec = vec_map.get(cid)
             if d_vec is None:
                 continue
@@ -290,12 +303,18 @@ class HybridRetriever:
         return scored[:top_k]
 
     def _bm25_search(
-        self, query: str, strategy: str, only_effective: bool, top_k: int
+        self,
+        query: str,
+        strategy: str,
+        only_effective: bool,
+        top_k: int,
+        linh_vuc: str = "",
     ) -> list[tuple[str, float]]:
         model = self._bm25_models[strategy]
         ids = self._bm25_order[strategy]
         if model is None or not ids:
             return []
+        domain_filter = normalize_domain_id(linh_vuc) if linh_vuc and linh_vuc.strip() else ""
 
         q_tokens = tokenize_vietnamese(query, drop_stopwords=True)
         if not q_tokens:
@@ -309,6 +328,8 @@ class HybridRetriever:
             if chunk is None:
                 continue
             if only_effective and chunk.trang_thai != "con_hieu_luc":
+                continue
+            if domain_filter and chunk.linh_vuc != domain_filter:
                 continue
             val = float(score)
             if val > 0:
@@ -352,6 +373,7 @@ class HybridRetriever:
                     doc_id=chunk.doc_id,
                     so_hieu=chunk.so_hieu,
                     ten_van_ban=chunk.ten_van_ban,
+                    linh_vuc=chunk.linh_vuc,
                     dieu=chunk.dieu,
                     khoan=chunk.khoan,
                     trang_thai=chunk.trang_thai,
@@ -373,6 +395,7 @@ class HybridRetriever:
         method: Literal["vector", "bm25", "hybrid"] = "hybrid",
         only_effective: bool = True,
         top_k: int = 20,
+        linh_vuc: str = "",
     ) -> list[list[RetrievedChunkScore]]:
         """Gộp embed_texts() thành 1 lệnh batch duy nhất cho tất cả sub_queries."""
         if not queries:
@@ -391,12 +414,12 @@ class HybridRetriever:
         batches: list[list[RetrievedChunkScore]] = []
         for query, q_vec in zip(queries, q_vecs):
             vec_hits = (
-                self._vector_search_with_vec(q_vec, strategy, only_effective, top_k)
+                self._vector_search_with_vec(q_vec, strategy, only_effective, top_k, linh_vuc=linh_vuc)
                 if q_vec is not None
                 else []
             )
             bm25_hits = (
-                self._bm25_search(query, strategy, only_effective, top_k)
+                self._bm25_search(query, strategy, only_effective, top_k, linh_vuc=linh_vuc)
                 if method in {"bm25", "hybrid"}
                 else []
             )
@@ -410,5 +433,8 @@ class HybridRetriever:
         method: Literal["vector", "bm25", "hybrid"] = "hybrid",
         only_effective: bool = True,
         top_k: int = 20,
+        linh_vuc: str = "",
     ) -> list[RetrievedChunkScore]:
-        return self.search_batch([query], strategy, method, only_effective, top_k)[0]
+        return self.search_batch(
+            [query], strategy, method, only_effective, top_k, linh_vuc=linh_vuc
+        )[0]

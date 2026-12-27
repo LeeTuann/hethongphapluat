@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeftRight, Loader2 } from 'lucide-react';
 import { runCompare } from '../api';
-import { ChatResponse, CompareResponse } from '../types';
+import { ChatResponse, CompareResponse, LegalDomainInfo } from '../types';
 
 function ResultColumn({ title, subtitle, data, accent }: {
   title: string;
@@ -89,10 +89,11 @@ function ResultColumn({ title, subtitle, data, accent }: {
   );
 }
 
-export function CompareView() {
+export function CompareView({ domains }: { domains: LegalDomainInfo[] }) {
   const [query, setQuery] = useState(
     'Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và đo nồng độ cồn ra 0,3 mg/lít khí thở thì bị phạt sao, có bị giữ xe không?'
   );
+  const [selectedDomain, setSelectedDomain] = useState('');
   const [onlyEffective, setOnlyEffective] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -103,7 +104,12 @@ export function CompareView() {
     setLoading(true);
     setError('');
     try {
-      const data = await runCompare({ query: query.trim(), only_effective: onlyEffective, top_k: 5 });
+      const data = await runCompare({
+        query: query.trim(),
+        linh_vuc: selectedDomain,
+        only_effective: onlyEffective,
+        top_k: 5,
+      });
       setResult(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lỗi khi chạy so sánh.');
@@ -131,15 +137,32 @@ export function CompareView() {
         />
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-600">
-            <input
-              type="checkbox"
-              checked={onlyEffective}
-              onChange={(e) => setOnlyEffective(e.target.checked)}
-              className="rounded border-slate-300 text-blue-600"
-            />
-            Chỉ lọc văn bản còn hiệu lực
-          </label>
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="inline-flex items-center gap-2 text-xs text-slate-600">
+              <span className="font-medium text-slate-700">Nhóm luật:</span>
+              <select
+                value={selectedDomain}
+                onChange={(e) => setSelectedDomain(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800"
+              >
+                <option value="">Tất cả 7 nhóm luật</option>
+                {domains.map((d) => (
+                  <option key={d.domain_id} value={d.domain_id}>
+                    {d.name} ({d.document_count} VB)
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-600">
+              <input
+                type="checkbox"
+                checked={onlyEffective}
+                onChange={(e) => setOnlyEffective(e.target.checked)}
+                className="rounded border-slate-300 text-blue-600"
+              />
+              Chỉ lọc văn bản còn hiệu lực
+            </label>
+          </div>
           <button
             type="button"
             onClick={() => void handleCompare()}

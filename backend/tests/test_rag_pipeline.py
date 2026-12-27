@@ -148,8 +148,11 @@ def test_sqlite_schema_conforms_to_3nf(tmp_path: Path):
     conn.row_factory = sqlite3.Row
     try:
         chunk_cols = {r["name"] for r in conn.execute("PRAGMA table_info(chunks)").fetchall()}
-        for forbidden in ("so_hieu", "ten_van_ban", "trang_thai", "source_url"):
+        for forbidden in ("so_hieu", "ten_van_ban", "linh_vuc", "trang_thai", "source_url"):
             assert forbidden not in chunk_cols
+
+        domain_rows = conn.execute("SELECT domain_id FROM legal_domains").fetchall()
+        assert len(domain_rows) == 7
 
         chat_cols = {r["name"] for r in conn.execute("PRAGMA table_info(chat_logs)").fetchall()}
         assert "sub_queries_json" not in chat_cols
@@ -712,3 +715,145 @@ def test_query_analyzer_skips_llm_when_decompose_disabled():
     assert called["count"] == 0
     assert is_scenario is True
     assert len(sub_queries) >= 2
+
+
+def test_seven_legal_domains_api_and_catalog():
+    from app.rag.url_importer import validate_official_legal_url
+
+    app = create_app()
+    with TestClient(app) as client:
+        doms = client.get("/api/documents/domains")
+        assert doms.status_code == 200
+        dom_list = doms.json()
+        assert len(dom_list) == 7
+        expected_ids = {
+            "nen_tang_nha_nuoc",
+            "hinh_su",
+            "dan_su_gia_dinh",
+            "kinh_te_lao_dong",
+            "tai_nguyen_giao_thong",
+            "to_tung",
+            "quoc_te",
+        }
+        assert {d["domain_id"] for d in dom_list} == expected_ids
+
+        cat = client.get("/api/documents/catalog")
+        assert cat.status_code == 200
+        items = cat.json()
+        assert {i["domain_id"] for i in items} == expected_ids
+        for item in items:
+            assert validate_official_legal_url(item["url"])
+
+        # Lọc catalog theo 1 nhóm luật
+        cat_hs = client.get("/api/documents/catalog?linh_vuc=hinh_su").json()
+        assert cat_hs and all(i["domain_id"] == "hinh_su" for i in cat_hs)
+
+
+def test_domain_filter_isolates_retrieval_by_linh_vuc(tmp_path: Path):
+    pipeline = _make_pipeline(tmp_path)
+    meta_family = DocumentCreateMeta(
+        so_hieu="52/2014/QH13",
+        ten_van_ban="Luật Hôn nhân và Gia đình (mẫu)",
+        loai_van_ban="Luật",
+        linh_vuc="dan_su_gia_dinh",
+        trang_thai="con_hieu_luc",
+        source_url="https://congbao.chinhphu.vn/van-ban/luat-so-52-2014-qh13-6127.htm",
+    )
+    pipeline.ingest_text(
+        "mau_hngd_52_2014.txt",
+        "Chương IV\nCHẤM DỨT HÔN NHÂN\n\n"
+        "Điều 56. Ly hôn theo yêu cầu của một bên\n"
+        "1. Khi vợ hoặc chồng yêu cầu ly hôn đơn phương mà hòa giải tại Tòa án không thành thì Tòa án giải quyết cho ly hôn.\n",
+        meta_family,
+    )
+
+    resp_family = asyncio.run(
+        pipeline.answer(
+            ChatRequest(
+                query="Thủ tục ly hôn đơn phương theo quy định pháp luật như thế nào?",
+                mode="hybrid",
+                linh_vuc="dan_su_gia_dinh",
+                only_effective=True,
+                top_k=5,
+            ),
+            log=False,
+        )
+    )
+    assert resp_family.refused is False
+    assert resp_family.citations
+    assert all(c.linh_vuc == "dan_su_gia_dinh" for c in resp_family.citations)
+    assert any(c.so_hieu == "52/2014/QH13" for c in resp_family.citations)
+
+    # Khi khóa phạm vi vào nhóm Giao thông, câu hỏi ly hôn không được kéo nguồn Hôn nhân & Gia đình
+    resp_traffic = asyncio.run(
+        pipeline.answer(
+            ChatRequest(
+                query="Thủ tục ly hôn đơn phương tại Tòa án?",
+                mode="hybrid",
+                linh_vuc="tai_nguyen_giao_thong",
+                only_effective=True,
+                top_k=5,
+            ),
+            log=False,
+        )
+    )
+    assert all(c.linh_vuc == "tai_nguyen_giao_thong" for c in resp_traffic.citations)
+    assert all(c.so_hieu != "52/2014/QH13" for c in resp_traffic.citations)
+
+
+def test_url_importer_handles_extensionless_congbaocdn_pdf(monkeypatch):
+    import app.rag.url_importer as url_importer
+
+    blob_url = "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2013/11/11012/6796-1-201310031004-002"
+    page_html = (
+        f"<html><head><title>Hiến pháp nước Cộng hòa xã hội chủ nghĩa Việt Nam năm 2013</title></head>"
+        f"<body><a href='{blob_url}'>Tải bản Công báo</a></body></html>"
+    ).encode("utf-8")
+    fake_pdf = b"%PDF-1.4\nfake pdf bytes"
+
+    class FakeResp:
+        def __init__(self, body: bytes, content_type: str) -> None:
+            self.status_code = 200
+            self.headers = {"content-type": content_type}
+            self._body = body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def raise_for_status(self):
+            return None
+
+        def iter_bytes(self):
+            yield self._body
+
+    class FakeClient:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def stream(self, method: str, url: str):
+            if "congbaocdn.chinhphu.vn" in url:
+                return FakeResp(fake_pdf, "application/octet-stream")
+            return FakeResp(page_html, "text/html; charset=utf-8")
+
+    seen_filenames: list[str] = []
+
+    def fake_extract(filename: str, data: bytes) -> str:
+        seen_filenames.append(filename)
+        return "HIẾN PHÁP NƯỚC CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM năm 2013\nĐiều 1. Nước Cộng hòa xã hội chủ nghĩa Việt Nam là một nước độc lập."
+
+    monkeypatch.setattr(url_importer, "_create_http_client", lambda: FakeClient())
+    monkeypatch.setattr(url_importer, "extract_text_from_bytes", fake_extract)
+
+    doc = url_importer.fetch_official_legal_url(
+        "https://congbao.chinhphu.vn/van-ban/so-hien-phap-11012/6796.htm"
+    )
+    assert seen_filenames and seen_filenames[0].endswith(".pdf")
+    assert doc.so_hieu == "HP-2013"
+    assert doc.loai_van_ban == "Hiến pháp"
+    assert "Điều 1." in doc.text

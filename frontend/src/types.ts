@@ -12,6 +12,29 @@ export interface HealthInfo {
   fixed_chunk_count: number;
 }
 
+export interface LegalDomainInfo {
+  domain_id: string;
+  name: string;
+  representative_laws: string;
+  description: string;
+  document_count: number;
+  chunk_count: number;
+}
+
+export interface OfficialCatalogItem {
+  catalog_id: string;
+  domain_id: string;
+  so_hieu: string;
+  ten_van_ban: string;
+  loai_van_ban: string;
+  ngay_ban_hanh: string;
+  ngay_hieu_luc: string;
+  trang_thai: TrangThaiHieuLuc;
+  url: string;
+  in_local_corpus: boolean;
+  already_loaded: boolean;
+}
+
 export interface DocumentImportUrlPayload {
   url: string;
   so_hieu?: string;
@@ -48,6 +71,7 @@ export interface ChunkItem {
   strategy: 'structure' | 'fixed';
   so_hieu: string;
   ten_van_ban: string;
+  linh_vuc: string;
   chuong: string;
   dieu: string;
   khoan: string;
@@ -63,6 +87,7 @@ export interface RetrievedChunkScore {
   doc_id: string;
   so_hieu: string;
   ten_van_ban: string;
+  linh_vuc: string;
   dieu: string;
   khoan: string;
   trang_thai: string;
@@ -80,6 +105,7 @@ export interface Citation {
   chunk_id: string;
   so_hieu: string;
   ten_van_ban: string;
+  linh_vuc: string;
   dieu: string;
   khoan: string;
   trang_thai: string;

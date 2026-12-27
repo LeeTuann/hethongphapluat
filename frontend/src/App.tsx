@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeftRight, FileText, MessageSquareText, Scale } from 'lucide-react';
-import { fetchDocuments, fetchHealth } from './api';
+import { fetchDocuments, fetchHealth, fetchLegalDomains } from './api';
 import { ChatView } from './components/ChatView';
 import { CompareView } from './components/CompareView';
 import { DocumentsView } from './components/DocumentsView';
-import { DocumentInfo, HealthInfo } from './types';
+import { DocumentInfo, HealthInfo, LegalDomainInfo } from './types';
 
 type TabKey = 'chat' | 'compare' | 'documents';
 
@@ -12,13 +12,19 @@ export default function App() {
   const [tab, setTab] = useState<TabKey>('chat');
   const [health, setHealth] = useState<HealthInfo | null>(null);
   const [documents, setDocuments] = useState<DocumentInfo[]>([]);
+  const [domains, setDomains] = useState<LegalDomainInfo[]>([]);
   const [apiError, setApiError] = useState('');
 
   async function refreshAll() {
     try {
-      const [h, docs] = await Promise.all([fetchHealth(), fetchDocuments()]);
+      const [h, docs, doms] = await Promise.all([
+        fetchHealth(),
+        fetchDocuments(),
+        fetchLegalDomains(),
+      ]);
       setHealth(h);
       setDocuments(docs);
+      setDomains(doms);
       setApiError('');
     } catch {
       setApiError(
@@ -104,12 +110,15 @@ export default function App() {
 
         {tab === 'chat' && (
           <ChatView
+            domains={domains}
             hasDocuments={documents.length > 0}
             onGoToDocuments={() => setTab('documents')}
           />
         )}
-        {tab === 'compare' && <CompareView />}
-        {tab === 'documents' && <DocumentsView documents={documents} onRefresh={refreshAll} />}
+        {tab === 'compare' && <CompareView domains={domains} />}
+        {tab === 'documents' && (
+          <DocumentsView documents={documents} domains={domains} onRefresh={refreshAll} />
+        )}
       </main>
     </div>
   );

@@ -9,30 +9,40 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { sendChat } from '../api';
-import { ChatResponse, Citation } from '../types';
+import { ChatResponse, Citation, LegalDomainInfo } from '../types';
 
 const SAMPLE_PROMPTS = [
   {
-    label: 'Tra cứu trực tiếp',
+    label: 'Giao thông (trực tiếp)',
+    domain: 'tai_nguyen_giao_thong',
     text: 'Theo Điều 7, hành vi vượt đèn đỏ khi đi xe mô tô bị phạt bao nhiêu tiền?',
   },
   {
-    label: 'Tình huống đa hành vi',
+    label: 'Giao thông (đa hành vi)',
+    domain: 'tai_nguyen_giao_thong',
     text: 'Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và đo nồng độ cồn ra 0,3 mg/lít khí thở thì bị phạt sao, có bị giữ xe không?',
   },
   {
-    label: 'Câu hỏi ngoài phạm vi',
+    label: 'Dân sự & Gia đình',
+    domain: '',
     text: 'Thủ tục ly hôn đơn phương và chia tài sản chung vợ chồng theo Luật Hôn nhân và Gia đình quy định thế nào?',
+  },
+  {
+    label: 'Kinh tế & Lao động',
+    domain: '',
+    text: 'Người sử dụng lao động đơn phương chấm dứt hợp đồng lao động và giữ bằng gốc thì bị xử lý thế nào?',
   },
 ];
 
 interface ChatViewProps {
+  domains: LegalDomainInfo[];
   hasDocuments: boolean;
   onGoToDocuments: () => void;
 }
 
-export function ChatView({ hasDocuments, onGoToDocuments }: ChatViewProps) {
+export function ChatView({ domains, hasDocuments, onGoToDocuments }: ChatViewProps) {
   const [query, setQuery] = useState('');
+  const [selectedDomain, setSelectedDomain] = useState('');
   const [onlyEffective, setOnlyEffective] = useState(true);
   const [enableCrag, setEnableCrag] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -40,8 +50,11 @@ export function ChatView({ hasDocuments, onGoToDocuments }: ChatViewProps) {
   const [response, setResponse] = useState<ChatResponse | null>(null);
   const [selectedCitation, setSelectedCitation] = useState<Citation | null>(null);
 
-  async function handleSubmit(textOverride?: string) {
+  const domainNameById = new Map(domains.map((d) => [d.domain_id, d.name]));
+
+  async function handleSubmit(textOverride?: string, domainOverride?: string) {
     const q = (textOverride ?? query).trim();
+    const lv = domainOverride !== undefined ? domainOverride : selectedDomain;
     if (!q || loading) return;
     setLoading(true);
     setError('');
@@ -49,6 +62,7 @@ export function ChatView({ hasDocuments, onGoToDocuments }: ChatViewProps) {
       const data = await sendChat({
         query: q,
         mode: 'hybrid',
+        linh_vuc: lv,
         only_effective: onlyEffective,
         enable_crag: enableCrag,
         top_k: 5,
@@ -92,6 +106,21 @@ export function ChatView({ hasDocuments, onGoToDocuments }: ChatViewProps) {
           />
 
           <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-slate-600">
+            <label className="inline-flex items-center gap-2">
+              <span className="font-medium text-slate-700">Nhóm luật:</span>
+              <select
+                value={selectedDomain}
+                onChange={(e) => setSelectedDomain(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+              >
+                <option value="">Tất cả 7 nhóm luật</option>
+                {domains.map((d) => (
+                  <option key={d.domain_id} value={d.domain_id}>
+                    {d.name} ({d.document_count} VB)
+                  </option>
+                ))}
+              </select>
+            </label>
             <label className="inline-flex cursor-pointer items-center gap-2">
               <input
                 type="checkbox"
@@ -120,7 +149,8 @@ export function ChatView({ hasDocuments, onGoToDocuments }: ChatViewProps) {
                   type="button"
                   onClick={() => {
                     setQuery(item.text);
-                    void handleSubmit(item.text);
+                    setSelectedDomain(item.domain);
+                    void handleSubmit(item.text, item.domain);
                   }}
                   className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
                 >
@@ -257,6 +287,9 @@ export function ChatView({ hasDocuments, onGoToDocuments }: ChatViewProps) {
                   </span>
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-blue-100 px-2 py-0.5 font-medium text-blue-800">
+                    {domainNameById.get(selectedCitation.linh_vuc) ?? selectedCitation.linh_vuc}
+                  </span>
                   <span
                     className={`rounded-full px-2 py-0.5 font-medium ${
                       selectedCitation.trang_thai === 'con_hieu_luc'

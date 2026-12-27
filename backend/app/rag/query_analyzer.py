@@ -35,6 +35,19 @@ COLLOQUIAL_TO_LEGAL: list[tuple[str, str]] = [
     ("giữ bằng gốc", "giữ bản chính văn bằng chứng chỉ của người lao động"),
     ("nghỉ đẻ", "nghỉ thai sản chế độ thai sản"),
     ("trợ cấp thôi việc", "trợ cấp thôi việc chấm dứt hợp đồng lao động"),
+    # Nhóm nền tảng, hình sự, dân sự - gia đình, kinh tế, đất đai, tố tụng, quốc tế
+    ("sổ đỏ", "giấy chứng nhận quyền sử dụng đất quyền sở hữu tài sản gắn liền với đất"),
+    ("giải tỏa", "thu hồi đất bồi thường hỗ trợ tái định cư"),
+    ("bị kiện", "khởi kiện giải quyết tranh chấp tại tòa án nhân dân"),
+    ("kiện ra tòa", "thời hiệu khởi kiện thủ tục tố tụng tại tòa án"),
+    ("ly dị", "ly hôn thuận tình ly hôn đơn phương chia tài sản chung"),
+    ("chia thừa kế", "thừa kế theo di chúc thừa kế theo pháp luật"),
+    ("lập công ty", "thành lập doanh nghiệp đăng ký doanh nghiệp vốn điều lệ"),
+    ("nợ thuế", "nghĩa vụ nộp thuế cưỡng chế thi hành quyết định hành chính về thuế"),
+    ("ở tù", "hình phạt tù có thời hạn trách nhiệm hình sự"),
+    ("xả rác", "hành vi gây ô nhiễm môi trường bảo vệ môi trường"),
+    ("xin visa", "cấp thị thực xuất cảnh nhập cảnh cư trú của người nước ngoài"),
+    ("hiệp định", "điều ước quốc tế thỏa thuận quốc tế"),
 ]
 
 MULTI_CLAUSE_MARKERS: tuple[str, ...] = (

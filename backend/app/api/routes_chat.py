@@ -16,4 +16,5 @@ async def compare(payload: CompareRequest, request: Request) -> CompareResponse:
         query=payload.query,
         only_effective=payload.only_effective,
         top_k=payload.top_k,
+        linh_vuc=payload.linh_vuc,
     )
