@@ -19,7 +19,8 @@ ALLOWLIST_DOMAINS: tuple[str, ...] = (
 _USER_AGENT = "Mozilla/5.0 (compatible; VNLegalHybridRAG/1.0; +https://github.com/LeeTuann/hethongphapluat)"
 
 _SO_HIEU_RE = re.compile(
-    r"\b(\d+/\d{4}/(?:QH\d+|NĐ-CP|TT-[A-ZĐ0-9]+|TTLT-[A-ZĐ0-9-]+|QĐ-[A-ZĐ0-9]+|NQ-[A-ZĐ0-9]+|L-CTN))\b",
+    r"\b(\d+(?:/\d{4})?/VBHN-[A-ZĐ0-9-]+|"
+    r"\d+/\d{4}/(?:QH\d+|NĐ-CP|TT-[A-ZĐ0-9]+|TTLT-[A-ZĐ0-9-]+|QĐ-[A-ZĐ0-9]+|NQ-[A-ZĐ0-9]+|L-CTN))\b",
     re.IGNORECASE,
 )
 _DATE_RE = re.compile(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b")
@@ -39,7 +40,7 @@ _CDN_FILE_URL_RE = re.compile(
     re.IGNORECASE,
 )
 _BAN_HANH_PREFIX_RE = re.compile(
-    r"^\s*Ban\s+hành\s*:.*?(?:Hiệu\s+lực\s*:.*?)?(?=\b(?:Luật|Bộ\s+luật|Nghị\s+định|Thông\s+tư|Quyết\s+định|Nghị\s+quyết)\b)",
+    r"^\s*Ban\s+hành\s*:.*?(?:Hiệu\s+lực\s*:.*?)?(?=\b(?:Văn\s+bản\s+hợp\s+nhất|Luật|Bộ\s+luật|Nghị\s+định|Thông\s+tư|Quyết\s+định|Nghị\s+quyết)\b)",
     re.IGNORECASE,
 )
 
@@ -116,6 +117,8 @@ def _normalize_date(raw: str) -> str:
 
 def _infer_doc_type(so_hieu: str, title: str) -> str:
     combined = f"{so_hieu} {title}".lower()
+    if "/vbhn" in combined or "văn bản hợp nhất" in combined:
+        return "Văn bản hợp nhất"
     if "hiến pháp" in combined or so_hieu.upper().startswith("HP-"):
         return "Hiến pháp"
     if "bộ luật" in combined:
@@ -250,7 +253,10 @@ def _extract_metadata_from_text(text: str) -> tuple[str, str, str]:
     collecting = False
     for ln in lines:
         upper = ln.upper()
-        if not collecting and re.match(r"^(?:LUẬT|BỘ LUẬT|NGHỊ ĐỊNH|THÔNG TƯ|QUYẾT ĐỊNH|NGHỊ QUYẾT)\b", upper):
+        if not collecting and re.match(
+            r"^(?:VĂN BẢN HỢP NHẤT|LUẬT|BỘ LUẬT|NGHỊ ĐỊNH|THÔNG TƯ|QUYẾT ĐỊNH|NGHỊ QUYẾT)\b",
+            upper,
+        ):
             collecting = True
             title_parts.append(ln)
             continue

@@ -62,6 +62,21 @@ CORPUS_SPECS: list[dict] = [
         ],
     },
     {
+        "filename": "nd_238_2026_nd_cp.txt",
+        "so_hieu": "238/2026/NĐ-CP",
+        "ten_van_ban": "Nghị định sửa đổi, bổ sung một số điều của Nghị định số 168/2024/NĐ-CP về xử phạt vi phạm hành chính về trật tự, an toàn giao thông trong lĩnh vực giao thông đường bộ; trừ điểm, phục hồi điểm giấy phép lái xe",
+        "loai_van_ban": "Nghị định",
+        "linh_vuc": "tai_nguyen_giao_thong",
+        "ngay_ban_hanh": "2026-06-26",
+        "ngay_hieu_luc": "2026-08-15",
+        "trang_thai": "con_hieu_luc",
+        "van_ban_thay_the": "",
+        "source_url": "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-238-2026-nd-cp-469913.htm",
+        "pdf_urls": [
+            "https://congbaocdn.chinhphu.vn/180507251028987904/2026/7/13/469913-1783914973_v1_1783915444_signed.pdf",
+        ],
+    },
+    {
         "filename": "nd_151_2024_nd_cp.txt",
         "so_hieu": "151/2024/NĐ-CP",
         "ten_van_ban": "Nghị định quy định chi tiết một số điều và biện pháp thi hành Luật Trật tự, an toàn giao thông đường bộ",

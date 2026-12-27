@@ -181,7 +181,7 @@ Do RTX 3050 Ti có **4GB VRAM**, không nên nạp đồng thời cả `BAAI/bge
 | `GET` | `/api/documents/catalog` | Danh mục văn bản chính thống từ Công báo CP theo 6 nhóm luật (`?linh_vuc=...`) |
 | `GET` | `/api/documents` | Liệt kê văn bản trong kho (hỗ trợ lọc `?linh_vuc=...`) |
 | `POST` | `/api/documents/seed-sample` | Nạp nhanh 2 trích đoạn mẫu kiểm thử (`168/2024` & `100/2019`) |
-| `POST` | `/api/documents/seed-corpus` | Nạp trọn bộ 4 văn bản toàn văn chính thống từ `data/raw/corpus/` |
+| `POST` | `/api/documents/seed-corpus` | Nạp trọn bộ 5 văn bản Giao thông đường bộ toàn văn từ `data/raw/corpus/` (gồm cả `238/2026/NĐ-CP`) |
 | `POST` | `/api/documents/import-url` | Tải & đánh chỉ mục trực tiếp từ URL chính thống (`congbao.chinhphu.vn`, `chinhphu.vn`, `vbpl.vn`) |
 | `POST` | `/api/documents/upload` | Tải lên file `.docx`/`.pdf`/`.txt`/`.md` kèm metadata pháp lý |
 | `GET` | `/api/documents/{doc_id}/chunks?strategy=structure\|fixed` | Xem trước các đoạn văn bản đã cắt |
@@ -204,11 +204,11 @@ Do RTX 3050 Ti có **4GB VRAM**, không nên nạp đồng thời cả `BAAI/bge
 | `thuong_mai_kinh_te` | **Luật Thương mại (Kinh tế)** | Luật Doanh nghiệp, Luật Đầu tư, Luật Quản lý thuế, Bộ luật Lao động | Hoạt động kinh doanh, doanh nghiệp, thương mại, đầu tư, thuế và lao động |
 | `quoc_te` | **Luật Quốc tế** | Công pháp quốc tế, Tư pháp quốc tế, Luật Xuất cảnh, nhập cảnh | Quan hệ với quốc gia/tổ chức quốc tế và quan hệ dân sự có yếu tố nước ngoài |
 
-> Trên tab **Quản trị Văn bản**, hệ thống hiển thị sẵn 6 thẻ lọc (2 hàng × 3 cột) kèm khung **Kho văn bản chính thống từ Công báo Chính phủ (1-click tải & đánh chỉ mục)** cho cả 6 nhóm.
+> Trên tab **Quản trị Văn bản**, hệ thống hiển thị sẵn 6 thẻ lọc (2 hàng × 3 cột) kèm khung **Kho văn bản chính thống từ Công báo Chính phủ (1-click tải & đánh chỉ mục)** gồm **19 văn bản mới nhất / Văn bản hợp nhất (VBHN 2025–2026)** đang có hiệu lực thực tế cho cả 6 nhóm.
 
 ### 2 cách nạp văn bản pháp luật chính thống
 1. **Cách 1 — Nhập trực tiếp từ URL cổng pháp luật chính thống:** Trong tab **Quản trị Văn bản** (hoặc gọi `POST /api/documents/import-url`), dán link từ `congbao.chinhphu.vn`, `vanban.chinhphu.vn`, `chinhphu.vn`, `vbpl.vn` hoặc `quochoi.vn`. Hệ thống tự động kiểm tra allowlist chống SSRF/chặn trang thương mại (`BR-legal-rag-007`), bóc metadata + toàn văn HTML (giữ bảng Markdown) hoặc ghép nối tệp PDF/DOCX điện tử đính kèm.
-2. **Cách 2 — Bộ 4 văn bản Giao thông đường bộ toàn văn (`data/raw/corpus/`):** Đã tải từ Công báo Chính phủ & Cổng TTĐT Chính phủ (`36/2024/QH15`, `168/2024/NĐ-CP`, `151/2024/NĐ-CP` và `100/2019/NĐ-CP` hết hiệu lực). Bấm nút **Nạp bộ luật thực tế (4 văn bản Công báo CP)** trên giao diện (hoặc `POST /api/documents/seed-corpus`), hoặc chạy lại script cập nhật:
+2. **Cách 2 — Bộ 5 văn bản Giao thông đường bộ toàn văn (`data/raw/corpus/`):** Đã tải từ Công báo Chính phủ & Cổng TTĐT Chính phủ (`36/2024/QH15`, `168/2024/NĐ-CP`, `238/2026/NĐ-CP` sửa đổi NĐ 168/2024, `151/2024/NĐ-CP` và `100/2019/NĐ-CP` hết hiệu lực). Bấm nút **Nạp sẵn cụm Giao thông (5 VB Công báo CP)** trên giao diện (hoặc `POST /api/documents/seed-corpus`), hoặc chạy lại script cập nhật:
    ```powershell
    backend\.venv\Scripts\python.exe backend\scripts\fetch_official_corpus.py
    ```

@@ -133,7 +133,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
       await onRefresh();
       await refreshCatalog();
       setMessage(
-        `Đã nạp thành công ${seeded.length} văn bản toàn văn nhóm Tài nguyên & Giao thông từ Công báo Chính phủ (36/2024, 168/2024, 151/2024 & 100/2019 hết hiệu lực).`
+        `Đã nạp thành công ${seeded.length} văn bản toàn văn nhóm Tài nguyên & Giao thông từ Công báo Chính phủ (36/2024, 168/2024, 238/2026, 151/2024 & 100/2019 hết hiệu lực).`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lỗi nạp bộ văn bản pháp luật thực tế.');
@@ -313,7 +313,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
               ) : (
                 <BookOpen className="h-4 w-4" />
               )}
-              Nạp sẵn cụm Giao thông (4 VB Công báo CP)
+              Nạp sẵn cụm Giao thông (5 VB Công báo CP)
             </button>
           </div>
         </div>
@@ -566,6 +566,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
             >
               <option value="">Tự động nhận diện</option>
+              <option value="Văn bản hợp nhất">Văn bản hợp nhất</option>
               <option value="Hiến pháp">Hiến pháp</option>
               <option value="Bộ luật">Bộ luật</option>
               <option value="Luật">Luật</option>
@@ -653,6 +654,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
             onChange={(e) => setLoaiVanBan(e.target.value)}
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
           >
+            <option value="Văn bản hợp nhất">Văn bản hợp nhất</option>
             <option value="Hiến pháp">Hiến pháp</option>
             <option value="Bộ luật">Bộ luật</option>
             <option value="Luật">Luật</option>

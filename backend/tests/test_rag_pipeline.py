@@ -478,14 +478,21 @@ def test_official_corpus_files_exist_and_chunk_cleanly():
     manifest_path = corpus_dir / "manifest.json"
     assert manifest_path.exists()
     entries = json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert len(entries) == 4
+    assert len(entries) == 5
 
     so_hieu_set = {e["so_hieu"] for e in entries}
-    assert {"36/2024/QH15", "168/2024/NĐ-CP", "151/2024/NĐ-CP", "100/2019/NĐ-CP"} == so_hieu_set
+    assert {
+        "36/2024/QH15",
+        "168/2024/NĐ-CP",
+        "238/2026/NĐ-CP",
+        "151/2024/NĐ-CP",
+        "100/2019/NĐ-CP",
+    } == so_hieu_set
 
     expected_dieu_counts = {
         "36/2024/QH15": 89,
         "168/2024/NĐ-CP": 55,
+        "238/2026/NĐ-CP": 21,
         "151/2024/NĐ-CP": 39,
         "100/2019/NĐ-CP": 86,
     }
@@ -739,9 +746,25 @@ def test_six_legal_domains_api_and_catalog():
         cat = client.get("/api/documents/catalog")
         assert cat.status_code == 200
         items = cat.json()
+        assert len(items) == 19
         assert {i["domain_id"] for i in items} == expected_ids
+        catalog_so_hieu = {i["so_hieu"] for i in items}
+        # Không còn các luật đã hết hiệu lực / chưa hiệu lực
+        for outdated in ("61/2020/QH14", "38/2019/QH14", "40/2026/QH16"):
+            assert outdated not in catalog_so_hieu
+        # Có đầy đủ các bản mới nhất / VBHN đang có hiệu lực thực tế
+        for latest in ("143/2025/QH15", "108/2025/QH15", "171/2026/VBHN-LQ-VPQH", "238/2026/NĐ-CP", "55/VBHN-VPQH"):
+            assert latest in catalog_so_hieu
         for item in items:
             assert validate_official_legal_url(item["url"])
+
+        # Kiểm tra nhận diện số hiệu VBHN trong url_importer
+        from app.rag.url_importer import _extract_metadata_from_text
+
+        sh1, _, loai1 = _extract_metadata_from_text("VĂN BẢN HỢP NHẤT\nSố: 171/2026/VBHN-LQ-VPQH\nLuật Xử lý vi phạm hành chính")
+        sh2, _, loai2 = _extract_metadata_from_text("VĂN BẢN HỢP NHẤT\nSố: 55/VBHN-VPQH\nLuật Trật tự, an toàn giao thông đường bộ")
+        assert sh1 == "171/2026/VBHN-LQ-VPQH" and loai1 == "Văn bản hợp nhất"
+        assert sh2 == "55/VBHN-VPQH" and loai2 == "Văn bản hợp nhất"
 
         # Lọc catalog theo 1 nhóm luật
         cat_hs = client.get("/api/documents/catalog?linh_vuc=hinh_su").json()
