@@ -177,8 +177,8 @@ Do RTX 3050 Ti có **4GB VRAM**, không nên nạp đồng thời cả `BAAI/bge
 | Method | Endpoint | Mô tả |
 | :--- | :--- | :--- |
 | `GET` | `/api/health` | Kiểm tra trạng thái backend, provider & số văn bản/chunks |
-| `GET` | `/api/documents/domains` | Liệt kê 7 nhóm pháp luật Việt Nam kèm số lượng văn bản & chunks |
-| `GET` | `/api/documents/catalog` | Danh mục văn bản chính thống từ Công báo CP theo 7 nhóm luật (`?linh_vuc=...`) |
+| `GET` | `/api/documents/domains` | Liệt kê 6 nhóm pháp luật Demo kèm số lượng văn bản & chunks |
+| `GET` | `/api/documents/catalog` | Danh mục văn bản chính thống từ Công báo CP theo 6 nhóm luật (`?linh_vuc=...`) |
 | `GET` | `/api/documents` | Liệt kê văn bản trong kho (hỗ trợ lọc `?linh_vuc=...`) |
 | `POST` | `/api/documents/seed-sample` | Nạp nhanh 2 trích đoạn mẫu kiểm thử (`168/2024` & `100/2019`) |
 | `POST` | `/api/documents/seed-corpus` | Nạp trọn bộ 4 văn bản toàn văn chính thống từ `data/raw/corpus/` |
@@ -192,20 +192,19 @@ Do RTX 3050 Ti có **4GB VRAM**, không nên nạp đồng thời cả `BAAI/bge
 
 ---
 
-## 7. 7 Nhóm pháp luật, Dữ liệu thật & Thực nghiệm Ablation Study
+## 7. 6 Nhóm pháp luật Demo, Dữ liệu thật & Thực nghiệm Ablation Study
 
-### 7 Nhóm pháp luật Việt Nam được hỗ trợ
+### 6 Nhóm pháp luật Việt Nam cho bản Demo
 | Mã `linh_vuc` | Nhóm luật | Văn bản tiêu biểu | Phạm vi điều chỉnh |
 | :--- | :--- | :--- | :--- |
-| `nen_tang_nha_nuoc` | **Luật nền tảng & Nhà nước** | Hiến pháp, Luật Tổ chức Quốc hội, Luật Hành chính | Chế độ chính trị, quyền con người, tổ chức bộ máy nhà nước và quản lý hành chính |
+| `tai_nguyen_giao_thong` | **Luật Tài nguyên & Giao thông** | Luật Đất đai, Luật Bảo vệ môi trường, Luật TTATGT đường bộ, Luật Đường bộ | Quản lý đất đai, tài nguyên thiên nhiên, môi trường và hoạt động giao thông |
+| `dan_su` | **Luật Dân sự** | Bộ luật Dân sự, Luật Hôn nhân và Gia đình | Quyền sở hữu, hợp đồng, thừa kế, bồi thường thiệt hại, kết hôn và ly hôn |
 | `hinh_su` | **Luật Hình sự** | Bộ luật Hình sự | Tội phạm và hình phạt đối với các hành vi nguy hiểm cho xã hội |
-| `dan_su_gia_dinh` | **Luật Dân sự & Gia đình** | Bộ luật Dân sự, Luật Hôn nhân và Gia đình | Quyền sở hữu, hợp đồng, thừa kế, bồi thường thiệt hại, kết hôn và ly hôn |
-| `kinh_te_lao_dong` | **Luật Kinh tế & Lao động** | Bộ luật Lao động, Luật Doanh nghiệp, Luật Thương mại, Luật Đầu tư, Luật Thuế | Quan hệ lao động; hoạt động kinh doanh, thuế và đầu tư |
-| `tai_nguyen_giao_thong` | **Luật Tài nguyên & Giao thông** | Luật Đất đai, Luật Bảo vệ môi trường, Luật TTATGT đường bộ, Luật Đường bộ | Quản lý đất đai, tài nguyên thiên nhiên, môi trường và giao thông |
-| `to_tung` | **Luật Tố tụng** | Bộ luật Tố tụng hình sự, Bộ luật Tố tụng dân sự, Luật Tố tụng hành chính | Trình tự điều tra, truy tố, xét xử và giải quyết tranh chấp tại Tòa án |
-| `quoc_te` | **Luật Quốc tế** | Công pháp quốc tế, Tư pháp quốc tế (các điều ước quốc tế VN ký kết) | Quan hệ với quốc gia/tổ chức quốc tế và quan hệ dân sự có yếu tố nước ngoài |
+| `hanh_chinh` | **Luật Hành chính** | Luật Xử lý vi phạm hành chính, Luật Tố tụng hành chính | Quản lý hành chính nhà nước, xử lý vi phạm hành chính và khiếu kiện hành chính |
+| `thuong_mai_kinh_te` | **Luật Thương mại (Kinh tế)** | Luật Doanh nghiệp, Luật Đầu tư, Luật Quản lý thuế, Bộ luật Lao động | Hoạt động kinh doanh, doanh nghiệp, thương mại, đầu tư, thuế và lao động |
+| `quoc_te` | **Luật Quốc tế** | Công pháp quốc tế, Tư pháp quốc tế, Luật Xuất cảnh, nhập cảnh | Quan hệ với quốc gia/tổ chức quốc tế và quan hệ dân sự có yếu tố nước ngoài |
 
-> Trên tab **Quản trị Văn bản**, hệ thống hiển thị sẵn thẻ lọc cho 7 nhóm luật kèm khung **Kho văn bản chính thống từ Công báo Chính phủ (1-click tải & đánh chỉ mục)** cho cả 7 nhóm.
+> Trên tab **Quản trị Văn bản**, hệ thống hiển thị sẵn 6 thẻ lọc (2 hàng × 3 cột) kèm khung **Kho văn bản chính thống từ Công báo Chính phủ (1-click tải & đánh chỉ mục)** cho cả 6 nhóm.
 
 ### 2 cách nạp văn bản pháp luật chính thống
 1. **Cách 1 — Nhập trực tiếp từ URL cổng pháp luật chính thống:** Trong tab **Quản trị Văn bản** (hoặc gọi `POST /api/documents/import-url`), dán link từ `congbao.chinhphu.vn`, `vanban.chinhphu.vn`, `chinhphu.vn`, `vbpl.vn` hoặc `quochoi.vn`. Hệ thống tự động kiểm tra allowlist chống SSRF/chặn trang thương mại (`BR-legal-rag-007`), bóc metadata + toàn văn HTML (giữ bảng Markdown) hoặc ghép nối tệp PDF/DOCX điện tử đính kèm.

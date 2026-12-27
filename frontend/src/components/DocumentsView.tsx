@@ -284,10 +284,10 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
-              Quản trị Kho văn bản Pháp luật đa lĩnh vực (7 Nhóm luật Việt Nam)
+              Quản trị Kho văn bản Pháp luật đa lĩnh vực (6 Nhóm luật Demo)
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Hỗ trợ nạp 1-click từ Công báo Chính phủ cho cả 7 nhóm luật, dán URL chính thống (
+              Hỗ trợ nạp 1-click từ Công báo Chính phủ cho cả 6 nhóm luật, dán URL chính thống (
               <code>congbao.chinhphu.vn</code>, <code>chinhphu.vn</code>, <code>vbpl.vn</code>) hoặc
               tải file <code>.docx</code>, <code>.pdf</code>, <code>.txt</code>, <code>.md</code>.
             </p>
@@ -344,14 +344,14 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
         </div>
       )}
 
-      {/* Bảng thẻ 7 Nhóm pháp luật Việt Nam */}
+      {/* Bảng thẻ 6 Nhóm pháp luật Việt Nam */}
       {domains.length > 0 && (
         <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Layers className="h-4 w-4 text-blue-600" />
               <h3 className="text-sm font-semibold text-slate-900">
-                7 Nhóm pháp luật Việt Nam (bấm để lọc kho & danh mục nạp)
+                6 Nhóm pháp luật Việt Nam (bấm để lọc kho & danh mục nạp)
               </h3>
             </div>
             <button
@@ -366,7 +366,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
               Tất cả ({documents.length} VB)
             </button>
           </div>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
             {domains.map((dom) => {
               const active = activeDomainFilter === dom.domain_id;
               return (
@@ -410,7 +410,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
         </div>
       )}
 
-      {/* Kho văn bản chính thống theo 7 nhóm luật (1-click tải từ Công báo Chính phủ) */}
+      {/* Kho văn bản chính thống theo 6 nhóm luật (1-click tải từ Công báo Chính phủ) */}
       <div className="space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/30 p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -423,7 +423,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
             Đang hiển thị {catalog.length} văn bản
             {activeDomainFilter
               ? ` · nhóm ${domainNameById.get(activeDomainFilter) ?? activeDomainFilter}`
-              : ' · tất cả 7 nhóm luật'}
+              : ' · tất cả 6 nhóm luật'}
           </span>
         </div>
 

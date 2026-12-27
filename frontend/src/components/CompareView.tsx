@@ -145,7 +145,7 @@ export function CompareView({ domains }: { domains: LegalDomainInfo[] }) {
                 onChange={(e) => setSelectedDomain(e.target.value)}
                 className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800"
               >
-                <option value="">Tất cả 7 nhóm luật</option>
+                <option value="">Tất cả 6 nhóm luật</option>
                 {domains.map((d) => (
                   <option key={d.domain_id} value={d.domain_id}>
                     {d.name} ({d.document_count} VB)

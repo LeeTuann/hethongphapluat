@@ -144,7 +144,7 @@ class MetadataStore:
                 """
             )
 
-            # Seed chuẩn 7 nhóm pháp luật Việt Nam vào bảng danh mục 3NF legal_domains
+            # Seed chuẩn 6 nhóm pháp luật Việt Nam vào bảng danh mục 3NF legal_domains
             conn.executemany(
                 """
                 INSERT INTO legal_domains (domain_id, name, representative_laws, description, sort_order)
@@ -161,7 +161,14 @@ class MetadataStore:
                 ],
             )
 
-            # Chuẩn hóa tự động các mã lĩnh vực cũ (giao_thong -> tai_nguyen_giao_thong, lao_dong -> kinh_te_lao_dong...)
+            # Dọn các nhóm cũ không còn trong 6 nhóm demo chuẩn
+            placeholders = ",".join("?" for _ in LEGAL_DOMAINS)
+            conn.execute(
+                f"DELETE FROM legal_domains WHERE domain_id NOT IN ({placeholders})",
+                [d.domain_id for d in LEGAL_DOMAINS],
+            )
+
+            # Chuẩn hóa tự động các mã lĩnh vực cũ (giao_thong -> tai_nguyen_giao_thong, dan_su_gia_dinh -> dan_su...)
             for legacy_key, target_id in LEGACY_DOMAIN_ALIASES.items():
                 conn.execute(
                     "UPDATE documents SET linh_vuc = ? WHERE lower(linh_vuc) = ?",

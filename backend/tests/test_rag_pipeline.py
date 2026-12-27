@@ -152,7 +152,7 @@ def test_sqlite_schema_conforms_to_3nf(tmp_path: Path):
             assert forbidden not in chunk_cols
 
         domain_rows = conn.execute("SELECT domain_id FROM legal_domains").fetchall()
-        assert len(domain_rows) == 7
+        assert len(domain_rows) == 6
 
         chat_cols = {r["name"] for r in conn.execute("PRAGMA table_info(chat_logs)").fetchall()}
         assert "sub_queries_json" not in chat_cols
@@ -717,7 +717,7 @@ def test_query_analyzer_skips_llm_when_decompose_disabled():
     assert len(sub_queries) >= 2
 
 
-def test_seven_legal_domains_api_and_catalog():
+def test_six_legal_domains_api_and_catalog():
     from app.rag.url_importer import validate_official_legal_url
 
     app = create_app()
@@ -725,14 +725,13 @@ def test_seven_legal_domains_api_and_catalog():
         doms = client.get("/api/documents/domains")
         assert doms.status_code == 200
         dom_list = doms.json()
-        assert len(dom_list) == 7
+        assert len(dom_list) == 6
         expected_ids = {
-            "nen_tang_nha_nuoc",
-            "hinh_su",
-            "dan_su_gia_dinh",
-            "kinh_te_lao_dong",
             "tai_nguyen_giao_thong",
-            "to_tung",
+            "dan_su",
+            "hinh_su",
+            "hanh_chinh",
+            "thuong_mai_kinh_te",
             "quoc_te",
         }
         assert {d["domain_id"] for d in dom_list} == expected_ids
@@ -755,7 +754,7 @@ def test_domain_filter_isolates_retrieval_by_linh_vuc(tmp_path: Path):
         so_hieu="52/2014/QH13",
         ten_van_ban="Luật Hôn nhân và Gia đình (mẫu)",
         loai_van_ban="Luật",
-        linh_vuc="dan_su_gia_dinh",
+        linh_vuc="dan_su",
         trang_thai="con_hieu_luc",
         source_url="https://congbao.chinhphu.vn/van-ban/luat-so-52-2014-qh13-6127.htm",
     )
@@ -772,7 +771,7 @@ def test_domain_filter_isolates_retrieval_by_linh_vuc(tmp_path: Path):
             ChatRequest(
                 query="Thủ tục ly hôn đơn phương theo quy định pháp luật như thế nào?",
                 mode="hybrid",
-                linh_vuc="dan_su_gia_dinh",
+                linh_vuc="dan_su",
                 only_effective=True,
                 top_k=5,
             ),
@@ -781,7 +780,7 @@ def test_domain_filter_isolates_retrieval_by_linh_vuc(tmp_path: Path):
     )
     assert resp_family.refused is False
     assert resp_family.citations
-    assert all(c.linh_vuc == "dan_su_gia_dinh" for c in resp_family.citations)
+    assert all(c.linh_vuc == "dan_su" for c in resp_family.citations)
     assert any(c.so_hieu == "52/2014/QH13" for c in resp_family.citations)
 
     # Khi khóa phạm vi vào nhóm Giao thông, câu hỏi ly hôn không được kéo nguồn Hôn nhân & Gia đình

@@ -23,12 +23,12 @@ const SAMPLE_PROMPTS = [
     text: 'Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và đo nồng độ cồn ra 0,3 mg/lít khí thở thì bị phạt sao, có bị giữ xe không?',
   },
   {
-    label: 'Dân sự & Gia đình',
+    label: 'Luật Dân sự',
     domain: '',
     text: 'Thủ tục ly hôn đơn phương và chia tài sản chung vợ chồng theo Luật Hôn nhân và Gia đình quy định thế nào?',
   },
   {
-    label: 'Kinh tế & Lao động',
+    label: 'Luật Thương mại (Kinh tế)',
     domain: '',
     text: 'Người sử dụng lao động đơn phương chấm dứt hợp đồng lao động và giữ bằng gốc thì bị xử lý thế nào?',
   },
@@ -113,7 +113,7 @@ export function ChatView({ domains, hasDocuments, onGoToDocuments }: ChatViewPro
                 onChange={(e) => setSelectedDomain(e.target.value)}
                 className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
               >
-                <option value="">Tất cả 7 nhóm luật</option>
+                <option value="">Tất cả 6 nhóm luật</option>
                 {domains.map((d) => (
                   <option key={d.domain_id} value={d.domain_id}>
                     {d.name} ({d.document_count} VB)
