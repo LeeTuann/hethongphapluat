@@ -369,6 +369,7 @@ class LegalRAGPipeline:
         candidate_pool: dict[str, RetrievedChunkScore] = {}
         best_sub_scores: dict[str, float] = {}
         sub_top1_ids: set[str] = set()
+        sub_compound_matched_ids: set[str] = set()
         for sq, items in zip(sub_queries, batches):
             per_sub_reranked = await self.reranker.rerank(sq, items, top_k=max(3, top_k))
             for item in per_sub_reranked:
@@ -391,6 +392,8 @@ class LegalRAGPipeline:
                         matched_top or top_item.rerank_score >= threshold + 0.06
                     ):
                         sub_top1_ids.add(top_item.chunk_id)
+                    if matched_top and top_item.rerank_score >= threshold + 0.18:
+                        sub_compound_matched_ids.add(top_item.chunk_id)
 
         # Chấm điểm trên câu hỏi gốc để cân bằng thứ tự tổng thể
         candidates = list(candidate_pool.values())
@@ -403,12 +406,15 @@ class LegalRAGPipeline:
             return is_scenario, sub_queries, full_scored[:top_k]
 
         # Với tình huống đa ý định, kết hợp điểm câu hỏi gốc với điểm sub-query độc lập
-        # để một mệnh đề phụ ngắn không tự vượt ngưỡng khi câu hỏi gốc hoàn toàn lệch chủ đề
+        # để một mệnh đề phụ ngắn không tự vượt ngưỡng khi câu hỏi gốc hoàn toàn lệch chủ đề,
+        # nhưng vẫn giữ lại top-1 khớp thuật ngữ mạnh trong tình huống dài 4-5 hành vi.
         adjusted_by_id: dict[str, RetrievedChunkScore] = {}
         for chunk in full_scored:
             f_score = chunk.rerank_score
             s_score = best_sub_scores.get(chunk.chunk_id, 0.0)
-            if s_score >= threshold and f_score >= 0.08:
+            if s_score >= threshold and (
+                f_score >= 0.08 or chunk.chunk_id in sub_compound_matched_ids
+            ):
                 eff = max(f_score, round(0.8 * s_score + 0.2 * f_score, 4))
             else:
                 eff = f_score

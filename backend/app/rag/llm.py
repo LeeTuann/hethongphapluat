@@ -361,7 +361,7 @@ class LLMService:
         Nhánh mở rộng Corrective RAG (CRAG): chỉ kích hoạt khi kho nội bộ không đủ căn cứ
         và người dùng bật enable_crag=True. Sử dụng Google Search Grounding (ưu tiên vbpl.vn, vanban.chinhphu.vn).
         """
-        if self._gemini_clients and self.provider == "gemini":
+        if self._gemini_clients:
             from google.genai import types
 
             prompt = (
@@ -396,7 +396,13 @@ class LLMService:
                         text = (response.text or "").strip()
                         if text:
                             self._active_gemini_idx = c_idx
-                            return True, f"**[Nguồn tra cứu trực tuyến - Corrective RAG]**\n\n{text}"
+                            links = _extract_crag_grounding_links(response)
+                            out = f"**[Nguồn tra cứu trực tuyến - Corrective RAG]**\n\n{text}"
+                            if links:
+                                out += "\n\n**Nguồn tham chiếu trực tuyến:**\n" + "\n".join(
+                                    f"- [{title}]({uri})" for title, uri in links
+                                )
+                            return True, out
                     except Exception as exc:
                         logger.warning(
                             "Lỗi CRAG Google Search Grounding (%s, key#%d: %s).",
@@ -406,3 +412,38 @@ class LLMService:
                         )
 
         return False, REFUSAL_MESSAGE
+
+
+_OFFICIAL_GROUNDING_DOMAINS: tuple[str, ...] = (
+    "vbpl.vn",
+    "chinhphu.vn",
+    "quochoi.vn",
+    ".gov.vn",
+)
+
+
+def _extract_crag_grounding_links(response) -> list[tuple[str, str]]:
+    """Trích xuất tối đa 5 liên kết nguồn từ grounding_metadata, ưu tiên cổng pháp luật Nhà nước."""
+    candidates = getattr(response, "candidates", None) or []
+    if not candidates:
+        return []
+    metadata = getattr(candidates[0], "grounding_metadata", None)
+    chunks = getattr(metadata, "grounding_chunks", None) or []
+
+    seen: set[str] = set()
+    collected: list[tuple[str, str]] = []
+    for chunk in chunks:
+        web = getattr(chunk, "web", None)
+        uri = str(getattr(web, "uri", "") or "").strip()
+        if not uri or not uri.startswith(("http://", "https://")) or uri in seen:
+            continue
+        seen.add(uri)
+        title = str(getattr(web, "title", "") or "").strip() or uri
+        collected.append((title, uri))
+
+    def _priority(item: tuple[str, str]) -> int:
+        uri_low = item[1].lower()
+        return 0 if any(dom in uri_low for dom in _OFFICIAL_GROUNDING_DOMAINS) else 1
+
+    collected.sort(key=_priority)
+    return collected[:5]

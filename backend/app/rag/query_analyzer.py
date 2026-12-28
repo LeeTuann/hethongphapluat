@@ -52,6 +52,34 @@ COLLOQUIAL_TO_LEGAL: list[tuple[str, str]] = [
     ("xả rác", "hành vi gây ô nhiễm môi trường bảo vệ môi trường"),
     ("xin visa", "cấp thị thực xuất cảnh nhập cảnh cư trú của người nước ngoài"),
     ("hiệp định", "điều ước quốc tế thỏa thuận quốc tế"),
+    # Mở rộng Giai đoạn 2: văn nói -> thuật ngữ pháp lý cho cả 6 nhóm luật
+    ("dùng điện thoại khi lái xe", "sử dụng điện thoại thiết bị điện tử khác khi điều khiển xe"),
+    ("kẹp 3", "chở quá số người quy định"),
+    ("không xi nhan", "chuyển hướng không có tín hiệu báo hướng rẽ"),
+    ("vượt ẩu", "vượt xe trong những trường hợp không được vượt"),
+    ("không gương", "không có gương chiếu hậu bên trái người điều khiển"),
+    ("lạng lách", "lạng lách đánh võng trên đường bộ"),
+    ("đổi bằng lái", "cấp đổi giấy phép lái xe"),
+    ("phục hồi điểm", "phục hồi điểm giấy phép lái xe"),
+    ("sang tên sổ đỏ", "chuyển nhượng quyền sử dụng đất đăng ký biến động đất đai"),
+    ("tách sổ đỏ", "tách thửa hợp thửa đất"),
+    ("lấn đất", "lấn chiếm đất đai xử phạt vi phạm hành chính về đất đai"),
+    ("bùng nợ", "vi phạm nghĩa vụ trả nợ hợp đồng vay tài sản"),
+    ("mất cọc", "đặt cọc bảo đảm thực hiện nghĩa vụ dân sự"),
+    ("đòi bồi thường", "trách nhiệm bồi thường thiệt hại ngoài hợp đồng"),
+    ("tranh chấp nuôi con", "quyền nuôi con sau khi ly hôn nghĩa vụ cấp dưỡng"),
+    ("lừa đảo", "tội lừa đảo chiếm đoạt tài sản trách nhiệm hình sự"),
+    ("đánh người", "tội cố ý gây thương tích hoặc gây tổn hại cho sức khỏe"),
+    ("ăn trộm", "tội trộm cắp tài sản trách nhiệm hình sự"),
+    ("bị án treo", "án treo thời gian thử thách trách nhiệm hình sự"),
+    ("kiện quyết định xử phạt", "khiếu nại khởi kiện quyết định hành chính tố tụng hành chính"),
+    ("hết hạn xử phạt", "thời hiệu xử phạt vi phạm hành chính"),
+    ("nghỉ việc không báo trước", "người lao động đơn phương chấm dứt hợp đồng lao động thời hạn báo trước"),
+    ("quỵt lương", "người sử dụng lao động trả lương chậm không trả đủ tiền lương"),
+    ("bán hàng online", "hoạt động thương mại điện tử nghĩa vụ kê khai nộp thuế"),
+    ("đóng cửa công ty", "giải thể doanh nghiệp chấm dứt hoạt động kinh doanh"),
+    ("quá hạn visa", "người nước ngoài cư trú quá thời hạn thị thực tạm trú"),
+    ("kết hôn với người nước ngoài", "kết hôn có yếu tố nước ngoài tư pháp quốc tế"),
 ]
 
 MULTI_CLAUSE_MARKERS: tuple[str, ...] = (
@@ -106,21 +134,28 @@ class QueryAnalyzer:
         return len(norm) >= 85 or hit_count >= 2 or marker_count >= 2
 
     def _heuristic_decompose(self, query: str) -> list[str]:
-        parts = re.split(r"[,;?]|\bvà\b|\bđồng thời\b|\bngoài ra\b", query, flags=re.IGNORECASE)
+        parts = re.split(
+            r"(?<!\d),(?!\d)|[;?]|\bvà\b|\bđồng thời\b|\bngoài ra\b|\bchưa kể\b|\bsau đó\b",
+            query,
+            flags=re.IGNORECASE,
+        )
         sub_queries: list[str] = []
 
         for raw in parts:
             cleaned = raw.strip(" .?!-")
             if len(cleaned) < 8:
                 continue
-            # Bổ sung truy vấn theo từng cụm hành vi pháp lý phát hiện được
+            # Gom các ánh xạ thuật ngữ không trùng lặp thành 1 truy vấn con/mệnh đề để không tràn slot
             norm = normalize_text(cleaned)
-            matched = [legal for col, legal in COLLOQUIAL_TO_LEGAL if col in norm]
-            if matched:
-                for legal in matched:
-                    candidate = f"{cleaned} {legal}".strip()
-                    if candidate not in sub_queries:
-                        sub_queries.append(candidate)
+            matched_legals: list[str] = []
+            for col, legal in sorted(
+                COLLOQUIAL_TO_LEGAL, key=lambda kv: len(kv[0]), reverse=True
+            ):
+                if col in norm and not any(legal in prev for prev in matched_legals):
+                    matched_legals.append(legal)
+            if matched_legals:
+                candidate = f"{cleaned} {' '.join(matched_legals[:2])}".strip()
+                sub_queries.append(candidate)
             else:
                 sub_queries.append(expand_legal_terms(cleaned))
 
@@ -135,6 +170,16 @@ class QueryAnalyzer:
         if not sub_queries:
             return [expand_legal_terms(query)]
 
+        # Loại trùng không phân biệt hoa/thường nhưng vẫn giữ nguyên thứ tự ưu tiên
+        deduped: list[str] = []
+        seen: set[str] = set()
+        for sq in sub_queries:
+            key = normalize_text(sq)
+            if key and key not in seen:
+                seen.add(key)
+                deduped.append(sq)
+        sub_queries = deduped
+
         # Neo ngữ cảnh pháp lý chính cho các mệnh đề con quá ngắn/phụ thuộc (vd: "chỉ báo trước 3 ngày")
         primary_compounds = [c.replace("_", " ") for c in sorted(extract_legal_compounds(query))]
         if primary_compounds:
@@ -147,7 +192,7 @@ class QueryAnalyzer:
                     anchored.append(sq)
             sub_queries = anchored
 
-        return sub_queries[:5]
+        return sub_queries[:6]
 
     def analyze(self, query: str) -> tuple[bool, list[str]]:
         if not self.is_scenario_query(query):

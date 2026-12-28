@@ -11,9 +11,9 @@
 
 ---
 
-## 1. Những gì đã hoàn thành (~65% tiến độ)
+## 1. Những gì đã hoàn thành (~75% tiến độ)
 
-Dự án đã hoàn tất **Giai đoạn 1** (trừ việc bật container Docker Qdrant trên máy do Docker Desktop đang tắt), phân tích nghiệp vụ BA, chuẩn hóa CSDL 3NF, kết nối bộ 5 văn bản Công báo Chính phủ toàn văn, tích hợp Gemini API + chuỗi LLM dự phòng miễn phí và chạy thông end-to-end:
+Dự án đã hoàn tất **Giai đoạn 1 `[P0]` (100%, chuyển Qdrant Docker sang tùy chọn `[P1]`)** và **Giai đoạn 2 (100%)**, gồm phân tích nghiệp vụ BA, chuẩn hóa CSDL 3NF (ERD 9 bảng thống nhất), bộ 5 văn bản Công báo Chính phủ toàn văn, mở rộng từ điển pháp lý và văn nói cho cả 6 nhóm luật, kiểm soát ảo giác (`Refusal Acc = 100.00%`), Gemini xoay key + chuỗi LLM dự phòng miễn phí và chạy thông end-to-end:
 
 ### 1.1. Tài liệu dự án, Phân tích BA và Biểu đồ
 - [TONG_QUAN_DE_TAI.md](TONG_QUAN_DE_TAI.md), [README.md](README.md), [MODULES.md](MODULES.md) (phân chia 6 module cho nhóm 3 người).
@@ -41,16 +41,16 @@ Dự án đã hoàn tất **Giai đoạn 1** (trừ việc bật container Docke
 
 ### 1.4. Dữ liệu mẫu, Kiểm thử và Thực nghiệm đã xác minh
 - Dữ liệu mẫu kiểm thử: `data/raw/mau_nd_168_2024_gtdb.txt` (`con_hieu_luc`), `data/raw/mau_nd_100_2019_gtdb.txt` (`het_hieu_luc`), `data/eval/golden_dataset.sample.json` (10 câu phủ 6 nhóm).
-- **Backend pytest (`backend/tests/test_rag_pipeline.py`):** **`28/28 passed`**.
+- **Backend pytest (`backend/tests/test_rag_pipeline.py`):** **`32/32 passed`**.
 - **Frontend build (`tsc && vite build`):** Thành công (`0` lỗi, `0` vulnerabilities).
 - **Ablation Study mẫu (`eval/run_ablation.py` → `eval/ablation_results.json`, chế độ offline):**
 
 | Cấu hình | Recall@5 | MRR | NDCG@5 | Refusal Acc | Latency (ms) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| `C1_Naive_Fixed_Vector` | 0.9583 | 0.7500 | 0.8029 | 0.00% | 0.35 |
-| `C2_Structure_Vector` | 1.0000 | 0.9375 | 0.9321 | 0.00% | 0.45 |
-| `C3_Structure_Hybrid_RRF` | 1.0000 | 0.9375 | 0.9498 | 0.00% | 0.57 |
-| `C4_Full_Hybrid_Rerank_Decomp` | 1.0000 | 1.0000 | 0.9959 | 50.00% | 12.69 |
+| `C1_Naive_Fixed_Vector` | 0.9583 | 0.7500 | 0.8029 | 0.00% | 0.34 |
+| `C2_Structure_Vector` | 1.0000 | 0.9375 | 0.9321 | 0.00% | 0.26 |
+| `C3_Structure_Hybrid_RRF` | 1.0000 | 0.9375 | 0.9498 | 0.00% | 0.58 |
+| `C4_Full_Hybrid_Rerank_Decomp` | 1.0000 | 0.9375 | 0.9539 | 100.00% | 13.77 |
 
 ### 1.5. Bộ cấu hình Antigravity Skills (`.agents/`, local-only)
 - Đã cài cục bộ **90 skills** trong `.agents/skills/`: **72 GSD skills** + **11 Diagram skills** + **7 UI/UX skills** (`ui-ux-pro-max`, `ui-styling`, `design-system`, ...), kèm 10 rules, 6 templates, `mermaid-verify.mjs`, `diagram-reviewer.md`. *(Đã ignore trong `.gitignore`, không đẩy lên GitHub.)*
@@ -59,19 +59,19 @@ Dự án đã hoàn tất **Giai đoạn 1** (trừ việc bật container Docke
 
 ## 2. Kế hoạch triển khai tiếp theo (5 giai đoạn, có Timebox và mức ưu tiên)
 
-### Giai đoạn 1: Dữ liệu thật, Qdrant và Tối ưu tốc độ *(Hạn chót: Cuối Tuần 1 đến đầu Tuần 2)*
+### Giai đoạn 1: Dữ liệu thật, Qdrant và Tối ưu tốc độ *(Hoàn tất 100% mục `[P0]`)*
 - [x] **`[P0]`** **`[Tuấn]`** Chốt và tải **bộ văn bản pháp luật chính thức** từ Công báo Chính phủ và Cổng TTĐT Chính phủ (`data/raw/corpus/`: `36/2024/QH15`, `168/2024/NĐ-CP`, `238/2026/NĐ-CP`, `151/2024/NĐ-CP` và `100/2019/NĐ-CP` gắn `het_hieu_luc`, kèm danh mục 19 luật/VBHN 2025-2026 cho 6 nhóm pháp luật Demo).
-- [ ] **`[P0]`** **`[Hương]`** Khởi động Qdrant bằng Docker (`docker compose up -d`), đặt `VECTOR_BACKEND=qdrant` trong `.env`. *(Code kết nối, tự tạo lại collection khi lệch `embedding_dim` và tạo payload indexes cho `strategy`, `trang_thai`, `linh_vuc`, `doc_id` đã hoàn tất trong `retriever.py`; hiện chỉ cần mở Docker Desktop rồi chạy `docker compose up -d`.)*
+- [ ] **`[P1]`** **`[Hương]`** *(Tùy chọn khi demo / mở rộng quy mô)* Khởi động Qdrant bằng Docker (`docker compose up -d`), đặt `VECTOR_BACKEND=qdrant` trong `.env`. *(Hệ thống mặc định chạy `VECTOR_BACKEND=memory` + cache SQLite bền vững `chunk_embeddings` đầy đủ 100% tính năng và nhanh ~1-5 ms. Code kết nối, tự tạo lại collection khi lệch `embedding_dim` và tạo payload indexes trong `retriever.py` đã sẵn sàng và đã pass unit test.)*
 - [x] **`[P0]`** **`[Hương]`** Điền `GEMINI_API_KEY` cục bộ (`LLM_PROVIDER=gemini`, hỗ trợ xoay nhiều key + fallback `groq`/`openrouter`/`ollama`/`mock`, `EMBEDDING_PROVIDER=local_onnx` 0 quota) và kiểm thử thành công end-to-end.
 - [x] **`[P0]`** **`[Tuấn]`** Nâng cấp `parser.py`, `chunker.py` và `pipeline.py` cho văn bản dài thực tế: hỗ trợ cấp `Mục`, `Điểm a), b), c)`, **tự ghép bảng Markdown bị ngắt qua nhiều trang** (kèm hỗ trợ tùy chọn `pdfplumber`), đính kèm khoản xử phạt bổ sung/trừ điểm GPLX cuối Điều và **Parent-Child Context Expansion** khi đưa ngữ cảnh vào LLM và khung xem nguyên văn.
 - [x] **`[P0]`** **`[Tuấn]`** Tối ưu gọi API trong `retriever.py` / `pipeline.py`: **gộp batch `embed_texts`** qua `search_batch()`, lưu **cache vector SQLite chuẩn 3NF** (`chunk_embeddings`) theo lô 100 chunks.
 - [x] **`[P1]`** **`[Tuấn]`** Tích hợp đa nhà cung cấp Reranker thật trong `reranker.py`: hỗ trợ **`local_onnx`** (`BAAI/bge-reranker-v2-m3-int8` qua `fastembed`, 0 đồng), **`jina`** (`JINA_API_KEY`), **`cohere`** (`COHERE_API_KEY`) và fallback `lexical`.
 
-### Giai đoạn 2: Tối ưu lõi Hybrid RAG và Kiểm soát ảo giác *(Hạn chót: Cuối Tuần 2)*
-- [ ] **`[P0]`** **`[Tuấn]`** Tinh chỉnh `RERANK_CONFIDENCE_THRESHOLD` trên dữ liệu thật để nâng **Refusal Accuracy** từ `50%` (offline mẫu) lên **≥ 85-90%**.
-- [ ] **`[P0]`** **`[Tuấn]`** Mở rộng từ điển thuật ngữ ghép pháp lý (`LEGAL_COMPOUNDS`) và bảng ánh xạ văn nói sang thuật ngữ luật (`COLLOQUIAL_TO_LEGAL`) trong `tokenizer.py` và `query_analyzer.py`.
-- [ ] **`[P0]`** **`[Tuấn]`** Kiểm thử sâu **Query Decomposition** với tình huống đa hành vi (3-5 lỗi trong 1 câu hỏi) và đo độ trễ thực tế.
-- [ ] **`[P1]`** **`[Hương]`** Kiểm thử nhánh **Corrective RAG (CRAG)** qua Google Search Grounding (ưu tiên `vbpl.vn`, `vanban.chinhphu.vn` và gắn nhãn `[Nguồn tra cứu trực tuyến]` rõ ràng).
+### Giai đoạn 2: Tối ưu lõi Hybrid RAG và Kiểm soát ảo giác *(Hoàn tất 100%)*
+- [x] **`[P0]`** **`[Tuấn]`** Tinh chỉnh và kiểm chứng `RERANK_CONFIDENCE_THRESHOLD` (`0.22`): nâng **Refusal Accuracy** từ `50.00%` lên **`100.00%`** trên `golden_dataset.sample.json` và **≥ 90%** trên bộ 10 câu ngoài phạm vi đa lĩnh vực mà không từ chối nhầm câu trong phạm vi.
+- [x] **`[P0]`** **`[Tuấn]`** Mở rộng từ điển thuật ngữ ghép pháp lý (`LEGAL_COMPOUNDS`) và bảng ánh xạ văn nói sang thuật ngữ luật (`COLLOQUIAL_TO_LEGAL`) phủ sâu cả 6 nhóm luật Demo trong `tokenizer.py` và `query_analyzer.py`.
+- [x] **`[P0]`** **`[Tuấn]`** Nâng cấp và kiểm thử sâu **Query Decomposition** (tách thêm `chưa kể`/`sau đó`, loại trùng không phân biệt hoa/thường, giới hạn tối đa 6 ý con) với tình huống 5 hành vi vi phạm giao thông, phủ đủ `Điều 7`, `Điều 18`, `Điều 48`.
+- [x] **`[P1]`** **`[Hương]`** Nâng cấp và kiểm thử nhánh **Corrective RAG (CRAG)** qua Google Search Grounding: tự trích xuất tối đa 5 liên kết nguồn từ `grounding_metadata`, ưu tiên cổng Nhà nước (`vbpl.vn`, `chinhphu.vn`, `quochoi.vn`, `.gov.vn`), gắn nhãn `[Nguồn tra cứu trực tuyến - Corrective RAG]` và xử lý an toàn khi timeout.
 
 ### Giai đoạn 3: Hoàn thiện ứng dụng Web và Trải nghiệm người dùng *(Hạn chót: Giữa Tuần 3)*
 - [ ] **`[P0]`** **`[Linh]`** Nâng cấp giao diện và UX cho 3 màn hình chính (`ChatView`, `CompareView`, `DocumentsView`) dựa trên design system từ `ui-ux-pro-max`, đảm bảo hiển thị tốt trên cả desktop và mobile.
@@ -117,24 +117,24 @@ Dự án đã hoàn tất **Giai đoạn 1** (trừ việc bật container Docke
 > **Quy tắc phối hợp:** `backend/app/schemas.py` và `frontend/src/types.ts` là hợp đồng dữ liệu chung. Khi Hương đổi tên hoặc kiểu trường JSON thì báo trước cho Tuấn và Linh đồng bộ. Riêng file `backend/app/rag/pipeline.py` cần trao đổi nhanh trước khi sửa để tránh xung đột.
 
 ### 3.1. Tuấn (`TV1`): AI / Hybrid RAG và Thực nghiệm (`feat/ai-rag`)
-- **Nền tảng đã có (Giai đoạn 1):** Bộ 5 văn bản Công báo Chính phủ toàn văn (`data/raw/corpus/`), `parser.py` tự ghép bảng nhiều trang, `chunker.py` hỗ trợ `Mục`/`Điểm`/đính kèm trừ điểm GPLX, Parent-Child Context Expansion, `search_batch()` + cache SQLite, `reranker.py` hỗ trợ `local_onnx`/`jina`/`cohere`/`lexical` và 28 bài test `pytest` đều đạt.
+- **Nền tảng đã có (Giai đoạn 1 và 2):** Bộ 5 văn bản Công báo Chính phủ toàn văn (`data/raw/corpus/`), `parser.py` tự ghép bảng nhiều trang, `chunker.py` hỗ trợ `Mục`/`Điểm`/đính kèm trừ điểm GPLX, Parent-Child Context Expansion, `search_batch()` + cache SQLite, `reranker.py` hỗ trợ `local_onnx`/`jina`/`cohere`/`lexical`, từ điển 6 nhóm luật mở rộng, Query Decomposition tới 6 ý con, kiểm chứng `Refusal Acc = 100.00%` trên tập mẫu và **32/32 `pytest` pass**.
 
 | Mã việc | Ưu tiên | Hạn chót | Nội dung công việc và File thực hiện | Tiêu chí hoàn thành (DoD) |
 | :--- | :---: | :--- | :--- | :--- |
-| `TV1-1` | `[P0]` | Tuần 2 | Tinh chỉnh `RERANK_CONFIDENCE_THRESHOLD` và so sánh `lexical` với `local_onnx` (`BAAI/bge-reranker-v2-m3-int8`) trên bộ dữ liệu thật (`reranker.py`, `config.py`). | `Refusal Accuracy` đạt **≥ 85-90%** trên nhóm câu hỏi ngoài phạm vi mà không làm tụt `Recall@5`. |
-| `TV1-2` | `[P0]` | Tuần 2 | Mở rộng từ điển thuật ngữ ghép pháp lý (`LEGAL_COMPOUNDS`) và ánh xạ văn nói sang thuật ngữ luật (`COLLOQUIAL_TO_LEGAL`) phủ đủ 6 nhóm luật Demo (`tokenizer.py`, `query_analyzer.py`). | Bổ sung thuật ngữ trọng yếu cho cả 6 nhóm luật; các test tách từ và lọc lệch ngành tiếp tục pass. |
-| `TV1-3` | `[P0]` | Tuần 2 | Kiểm thử sâu **Query Decomposition** với tình huống 3-5 hành vi đa điều luật, đo độ trễ thực tế và bổ sung unit test (`query_analyzer.py`, `test_rag_pipeline.py`). | Tách đủ các hành vi pháp lý chính, không bỏ sót điều khoản phạt/trừ điểm GPLX và toàn bộ `pytest` pass. |
+| `TV1-1` | `[P0]` | Xong (GĐ 2) | ~~Tinh chỉnh `RERANK_CONFIDENCE_THRESHOLD` (`0.22`) và kiểm chứng `Refusal Accuracy`.~~ | Đã đạt `100.00%` trên tập mẫu và `>= 90%` trên 10 câu ngoài phạm vi đa lĩnh vực. |
+| `TV1-2` | `[P0]` | Xong (GĐ 2) | ~~Mở rộng `LEGAL_COMPOUNDS` và `COLLOQUIAL_TO_LEGAL` phủ cả 6 nhóm luật Demo.~~ | Đã pass test ánh xạ cả 6 nhóm luật (`tokenizer.py`, `query_analyzer.py`). |
+| `TV1-3` | `[P0]` | Xong (GĐ 2) | ~~Kiểm thử sâu Query Decomposition với tình huống 5 hành vi vi phạm giao thông.~~ | Tách ≥ 4 ý, không trùng, phủ đủ `Điều 7`, `Điều 18`, `Điều 48`. |
 | `TV1-4` | `[P0]` | Cuối Tuần 3 | Xây **Golden Dataset 60-80 câu hỏi có gán nhãn** phủ đủ 6 nhóm (tra cứu trực tiếp, paraphrase đời thường, tình huống đa điều khoản, bảng biểu, lọc hiệu lực và ngoài phạm vi) tại `data/eval/golden_dataset.json`. | Mỗi câu có đủ `question`, `category`, `expected_doc_ids`, `expected_articles`, `reference_answer` đã rà chéo với Linh. |
-| `TV1-5` | `[P0]` | Cuối Tuần 3 | Nâng cấp `eval/run_ablation.py`: tận dụng cache embedding SQLite, thêm retry/backoff cho lỗi `429 Rate Limit`, mở rộng đo `Faithfulness`, `Answer Relevancy`, `Citation Accuracy` và chạy 4 cấu hình `C1-C4`. | Xuất file `eval/ablation_results.json` sạch, tái lập được, chứng minh rõ `C4` vượt trội `C1`. |
+| `TV1-5` | `[P0]` | Cuối Tuần 3 | Nâng cấp `eval/run_ablation.py` (đã thêm cờ `--corpus`, `--embedding`, `--threshold`, `--dataset`): thêm retry/backoff cho lỗi `429 Rate Limit`, mở rộng đo `Faithfulness`, `Answer Relevancy`, `Citation Accuracy` và chạy 4 cấu hình `C1-C4`. | Xuất file `eval/ablation_results.json` sạch, tái lập được, chứng minh rõ `C4` vượt trội `C1`. |
 | `TV1-6` | `[P0]` | Tuần 4 | Phân tích các ca sai (error analysis), tinh chỉnh lần cuối ngưỡng/chunking/prompt phối hợp Hương và bàn giao bảng số liệu cho báo cáo và slide của Linh. | Có mục phân tích lỗi điển hình và bảng so sánh số liệu chuẩn để đưa thẳng vào báo cáo. |
 
 ### 3.2. Hương (`TV2`): Backend, CSDL, Qdrant và Triển khai (`feat/backend-api`)
-- **Nền tảng đã có (Giai đoạn 1):** CSDL SQLite chuẩn 3NF (`store.py`), xác thực tùy chọn `X-Admin-Key` (`routes_documents.py`), guard tự tạo lại collection khi lệch `embedding_dim` + payload index + `QDRANT_API_KEY` (`retriever.py`), xoay nhiều key Gemini + chuỗi dự phòng miễn phí (`groq`/`openrouter`/`ollama`/`mock`).
+- **Nền tảng đã có (Giai đoạn 1 và 2):** CSDL SQLite chuẩn 3NF (`store.py`), xác thực tùy chọn `X-Admin-Key` (`routes_documents.py`), guard Qdrant + payload index + `QDRANT_API_KEY` (`retriever.py`), xoay nhiều key Gemini + chuỗi dự phòng miễn phí (`groq`/`openrouter`/`ollama`/`mock`) và CRAG Google Search Grounding trích xuất link cổng chính thống (`llm.py`).
 
 | Mã việc | Ưu tiên | Hạn chót | Nội dung công việc và File thực hiện | Tiêu chí hoàn thành (DoD) |
 | :--- | :---: | :--- | :--- | :--- |
-| `TV2-1` | `[P0]` | Đầu Tuần 2 | Mở Docker Desktop, khởi chạy `docker compose up -d`, đặt `VECTOR_BACKEND=qdrant` và kiểm thử đồng bộ thêm/sửa/xóa/lọc hiệu lực giữa SQLite 3NF và Qdrant (`docker-compose.yml`, `retriever.py`, `store.py`). | `GET /api/health` báo `vector_backend: qdrant`; đổi trạng thái hiệu lực và xóa văn bản đồng bộ 100% trên Qdrant. |
-| `TV2-2` | `[P1]` | Cuối Tuần 2 | Kiểm thử nhánh **Corrective RAG (CRAG)** qua Google Search Grounding (giới hạn ưu tiên `vbpl.vn`, `vanban.chinhphu.vn`) và xử lý an toàn khi quá thời gian/lỗi mạng (`llm.py`, `pipeline.py`). | Khi câu hỏi thiếu căn cứ và bật CRAG thì trả về nội dung kèm nhãn `[Nguồn tra cứu trực tuyến]` và link gốc. |
+| `TV2-1` | `[P1]` | Trước bảo vệ | *(Tùy chọn)* Mở Docker Desktop, khởi chạy `docker compose up -d`, đặt `VECTOR_BACKEND=qdrant` và chụp ảnh Dashboard Qdrant đưa vào báo cáo (`docker-compose.yml`, `retriever.py`, `store.py`). | `GET /api/health` báo `vector_backend: qdrant`; đồng bộ CRUD và lọc hiệu lực sạch. |
+| `TV2-2` | `[P1]` | Xong (GĐ 2) | ~~Nâng cấp và kiểm thử nhánh CRAG Google Search Grounding + xử lý timeout.~~ | Tự trích link ưu tiên `vbpl.vn`/`chinhphu.vn` và fallback an toàn khi timeout. |
 | `TV2-3` | `[P1]` | Giữa Tuần 3 | Nâng cấp `/api/chat` hỗ trợ **Streaming SSE** và thêm endpoint `GET /api/eval/results` đọc `eval/ablation_results.json` (`routes_chat.py`, `pipeline.py`, `llm.py`, `schemas.py`). | Trả chữ theo luồng mượt mà, gửi kèm citations khi kết thúc; endpoint đánh giá trả JSON hợp lệ cho Frontend. |
 | `TV2-4` | `[P1]` | Giữa Tuần 3 | Xây **lịch sử hội thoại nhiều lượt (multi-turn)** chuẩn 3NF (`sessions`, `messages` trong `store.py`, CRUD `/api/sessions`) kèm bước **Contextual Query Rewriting** phối hợp Tuấn (`query_analyzer.py`). | Mở lại được phiên chat cũ và hiểu đúng câu hỏi nối tiếp như *“Thế còn ô tô thì sao?”*. |
 | `TV2-5` | `[P1]` | Cuối Tuần 3 | Bổ sung bộ lọc tra cứu nâng cao (`loai_van_ban`, `so_hieu`, `trang_thai`) trên API tra cứu và thêm Rate Limiting cho `/api/chat`, `/api/compare` (`routes_chat.py`, `main.py`). | Bộ lọc hoạt động chính xác trên cả `memory` và `qdrant`; chặn quá tần suất trả mã `429` gọn gàng. |

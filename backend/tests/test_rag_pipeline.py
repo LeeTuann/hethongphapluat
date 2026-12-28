@@ -1241,3 +1241,140 @@ def test_qdrant_retriever_recreates_collection_on_dim_mismatch_and_syncs(
     )
     retriever.add_chunks([chunk])
     assert ("upsert", 1) in events
+
+
+def test_expanded_legal_dictionary_and_colloquial_mapping_covers_six_domains():
+    from app.rag.query_analyzer import expand_legal_terms
+    from app.rag.tokenizer import extract_legal_compounds
+
+    # Phủ đủ 6 nhóm pháp luật Demo
+    assert "lạng_lách_đánh_võng" in extract_legal_compounds("Hành vi lạng lách đánh võng trên đường bộ.")
+    assert "hợp_đồng_vay_tài_sản" in extract_legal_compounds("Tranh chấp hợp đồng vay tài sản và đặt cọc.")
+    assert "tội_lừa_đảo_chiếm_đoạt_tài_sản" in extract_legal_compounds("Xử lý tội lừa đảo chiếm đoạt tài sản.")
+    assert "khiếu_nại_quyết_định_hành_chính" in extract_legal_compounds("Thủ tục khiếu nại quyết định hành chính.")
+    assert "giao_dịch_thương_mại_điện_tử" in extract_legal_compounds("Thuế giao dịch thương mại điện tử.")
+    assert "trục_xuất_người_nước_ngoài" in extract_legal_compounds("Biện pháp trục xuất người nước ngoài.")
+
+    assert "chở quá số người quy định" in expand_legal_terms("Chạy xe máy kẹp 3 bị phạt bao nhiêu?")
+    assert "đặt cọc" in expand_legal_terms("Bên bán hủy hợp đồng thì có bị mất cọc không?")
+    assert "tội cố ý gây thương tích" in expand_legal_terms("Đánh người gây thương tích thì bị xử lý sao?")
+    assert "thời hiệu xử phạt vi phạm hành chính" in expand_legal_terms("Đã hết hạn xử phạt rồi thì sao?")
+    assert "thương mại điện tử" in expand_legal_terms("Bán hàng online có phải nộp thuế không?")
+    assert "thị thực" in expand_legal_terms("Người nước ngoài quá hạn visa xử lý thế nào?")
+
+
+def test_query_decomposition_handles_five_violation_scenario(tmp_path: Path):
+    pipeline = _make_pipeline(tmp_path)
+    query = (
+        "Tôi đi xe máy không đội mũ bảo hiểm, vượt đèn đỏ, đi ngược chiều, "
+        "quên mang bằng lái và uống rượu lái xe nồng độ cồn 0,3 mg/lít khí thở, "
+        "sau đó có bị giữ xe không?"
+    )
+    resp = asyncio.run(
+        pipeline.answer(ChatRequest(query=query, mode="hybrid", only_effective=True, top_k=6), log=False)
+    )
+    assert resp.is_scenario is True
+    assert len(resp.sub_queries) >= 4
+    assert resp.refused is False
+    articles = {c.dieu for c in resp.citations}
+    assert {"Điều 7", "Điều 18", "Điều 48"} <= articles
+
+
+def test_threshold_refusal_accuracy_exceeds_90_percent_on_diverse_out_of_scope(tmp_path: Path):
+    pipeline = _make_pipeline(tmp_path)
+    out_of_scope_queries = [
+        "Thủ tục ly hôn đơn phương và chia tài sản chung vợ chồng quy định thế nào?",
+        "Cách tính thuế thu nhập cá nhân khi chuyển nhượng cổ phiếu là bao nhiêu?",
+        "Người sử dụng lao động đơn phương chấm dứt hợp đồng lao động cần báo trước bao nhiêu ngày?",
+        "Tội lừa đảo chiếm đoạt tài sản bị phạt tù tối đa bao nhiêu năm?",
+        "Thủ tục tách thửa sang tên sổ đỏ đất thổ cư mất bao lâu?",
+        "Người nước ngoài bị quá hạn visa tại Việt Nam có bị trục xuất không?",
+        "Hợp đồng thuê nhà không công chứng có hiệu lực pháp lý không?",
+        "Bán hàng online trên sàn thương mại điện tử có phải kê khai thuế giá trị gia tăng không?",
+        "Thời hiệu khởi kiện vụ án dân sự về thừa kế di chúc là bao nhiêu năm?",
+        "Hôm nay thời tiết Hà Nội bao nhiêu độ và ngày mai có mưa không?",
+    ]
+    refused_count = 0
+    false_positives: list[tuple[str, list[tuple[str, float]]]] = []
+    for q in out_of_scope_queries:
+        resp = asyncio.run(
+            pipeline.answer(ChatRequest(query=q, mode="hybrid", only_effective=True, top_k=5), log=False)
+        )
+        if resp.refused:
+            refused_count += 1
+        else:
+            false_positives.append((q, [(c.dieu, c.score) for c in resp.citations]))
+
+    refusal_accuracy = refused_count / len(out_of_scope_queries)
+    assert refusal_accuracy >= 0.90, (
+        f"Refusal accuracy={refusal_accuracy:.2%}, false_positives={false_positives}"
+    )
+
+    in_scope_queries = [
+        "Theo Điều 7, hành vi vượt đèn đỏ xe máy bị phạt bao nhiêu tiền?",
+        "Đi xe máy quên mang bằng lái thì phạt thế nào?",
+        "Giấy phép lái xe có bao nhiêu điểm trong một năm?",
+        "Nồng độ cồn 0,3 mg/l khí thở có bị tạm giữ xe không?",
+    ]
+    for q in in_scope_queries:
+        resp = asyncio.run(
+            pipeline.answer(ChatRequest(query=q, mode="hybrid", only_effective=True, top_k=5), log=False)
+        )
+        assert resp.refused is False, f"Câu trong phạm vi bị từ chối nhầm: {q}"
+
+
+def test_crag_grounding_extracts_official_urls_and_handles_timeout_safely():
+    import types
+    from app.rag.llm import LLMService, REFUSAL_MESSAGE
+
+    svc = LLMService(Settings(llm_provider="mock"))
+
+    class FakeModelsOK:
+        def generate_content(self, model, contents, config):
+            return types.SimpleNamespace(
+                text="Tóm tắt căn cứ từ Công báo Chính phủ.",
+                candidates=[
+                    types.SimpleNamespace(
+                        grounding_metadata=types.SimpleNamespace(
+                            grounding_chunks=[
+                                types.SimpleNamespace(
+                                    web=types.SimpleNamespace(
+                                        title="Trang thương mại",
+                                        uri="https://example.com/bai-viet",
+                                    )
+                                ),
+                                types.SimpleNamespace(
+                                    web=types.SimpleNamespace(
+                                        title="CSDL Quốc gia VBPL",
+                                        uri="https://vbpl.vn/bo-luat-lao-dong",
+                                    )
+                                ),
+                                types.SimpleNamespace(
+                                    web=types.SimpleNamespace(
+                                        title="Công báo Chính phủ",
+                                        uri="https://congbao.chinhphu.vn/van-ban/18-vbhn.htm",
+                                    )
+                                ),
+                            ]
+                        )
+                    )
+                ],
+            )
+
+    svc._gemini_clients = [types.SimpleNamespace(models=FakeModelsOK())]
+    ok, text = svc.generate_crag_answer("Quy định báo trước khi chấm dứt hợp đồng lao động?")
+    assert ok is True
+    assert "[Nguồn tra cứu trực tuyến - Corrective RAG]" in text
+    assert "**Nguồn tham chiếu trực tuyến:**" in text
+    assert text.index("https://vbpl.vn/bo-luat-lao-dong") < text.index("https://example.com/bai-viet")
+    assert text.index("https://congbao.chinhphu.vn/van-ban/18-vbhn.htm") < text.index("https://example.com/bai-viet")
+
+    class FakeModelsTimeout:
+        def generate_content(self, model, contents, config):
+            raise TimeoutError("Hết thời gian chờ Google Search Grounding")
+
+    svc._gemini_clients = [types.SimpleNamespace(models=FakeModelsTimeout())]
+    svc.settings.api_max_retries = 0
+    ok_err, msg_err = svc.generate_crag_answer("Câu hỏi gây timeout?")
+    assert ok_err is False
+    assert msg_err == REFUSAL_MESSAGE
