@@ -11,9 +11,9 @@
 
 ---
 
-## 1. Những gì đã hoàn thành (~50-55% tiến độ)
+## 1. Những gì đã hoàn thành (~65% tiến độ)
 
-Dự án đã hoàn tất phần nền tảng, phân tích nghiệp vụ BA, chuẩn hóa CSDL 3NF, kết nối thành công Gemini API thật và chạy thông end-to-end:
+Dự án đã hoàn tất **Giai đoạn 1** (trừ việc bật container Docker Qdrant trên máy do Docker Desktop đang tắt), phân tích nghiệp vụ BA, chuẩn hóa CSDL 3NF, kết nối bộ 5 văn bản Công báo Chính phủ toàn văn, tích hợp Gemini API + chuỗi LLM dự phòng miễn phí và chạy thông end-to-end:
 
 ### 1.1. Tài liệu dự án, Phân tích BA và Biểu đồ
 - [TONG_QUAN_DE_TAI.md](TONG_QUAN_DE_TAI.md), [README.md](README.md), [MODULES.md](MODULES.md) (phân chia 6 module cho nhóm 3 người).
@@ -41,7 +41,7 @@ Dự án đã hoàn tất phần nền tảng, phân tích nghiệp vụ BA, chu
 
 ### 1.4. Dữ liệu mẫu, Kiểm thử và Thực nghiệm đã xác minh
 - Dữ liệu mẫu kiểm thử: `data/raw/mau_nd_168_2024_gtdb.txt` (`con_hieu_luc`), `data/raw/mau_nd_100_2019_gtdb.txt` (`het_hieu_luc`), `data/eval/golden_dataset.sample.json` (10 câu phủ 6 nhóm).
-- **Backend pytest (`backend/tests/test_rag_pipeline.py`):** **`6/6 passed`** (`3.27s`), gồm cả `test_sqlite_schema_conforms_to_3nf`.
+- **Backend pytest (`backend/tests/test_rag_pipeline.py`):** **`28/28 passed`**.
 - **Frontend build (`tsc && vite build`):** Thành công (`0` lỗi, `0` vulnerabilities).
 - **Ablation Study mẫu (`eval/run_ablation.py` → `eval/ablation_results.json`, chế độ offline):**
 
@@ -60,59 +60,107 @@ Dự án đã hoàn tất phần nền tảng, phân tích nghiệp vụ BA, chu
 ## 2. Kế hoạch triển khai tiếp theo (5 giai đoạn, có Timebox và mức ưu tiên)
 
 ### Giai đoạn 1: Dữ liệu thật, Qdrant và Tối ưu tốc độ *(Hạn chót: Cuối Tuần 1 đến đầu Tuần 2)*
-- [ ] **`[P0]`** Chốt **1 cụm văn bản pháp luật chính thức** (tải toàn văn sạch DOCX/HTML/PDF text-based từ `vbpl.vn` / `vanban.chinhphu.vn`):
-  - *Khuyên dùng:* `Luật TTATGTĐB 36/2024/QH15` + `Nghị định 168/2024/NĐ-CP` + `Nghị định 151/2024/NĐ-CP` (+ `Nghị định 100/2019/NĐ-CP` gắn `het_hieu_luc` để demo lọc hiệu lực).
-  - *Hoặc:* `Bộ luật Lao động 45/2019/QH14` + `Nghị định 145/2020/NĐ-CP` + `Nghị định 12/2022/NĐ-CP`.
-- [ ] **`[P0]`** Khởi động Qdrant bằng Docker (`docker compose up -d`), đặt `VECTOR_BACKEND=qdrant` trong `.env`.
-- [x] **`[P0]`** Điền `GEMINI_API_KEY` cục bộ (`LLM_PROVIDER=gemini`, `EMBEDDING_PROVIDER=gemini`) và kiểm thử thành công end-to-end.
-- [ ] **`[P0]`** Nâng cấp `parser.py` và `chunker.py` cho văn bản dài thực tế: hỗ trợ cấp `Mục`, `Điểm a), b), c)`, bảng nhiều trang và **Parent-Child Chunking** *(đặc biệt lưu ý đặc thù luật VN: mức phạt tiền nằm ở Khoản đầu nhưng quy định trừ điểm/tước GPLX thường nằm ở các Khoản cuối cùng Điều, do đó cần đính kèm ngữ cảnh cha/khoản xử phạt bổ sung để không sót hình phạt)*.
-- [ ] **`[P0]`** Tối ưu gọi API trong `retriever.py` / `pipeline.py`: **gộp batch `embed_texts`** cho tất cả `sub_queries` trong 1 lượt gọi thay vì gọi lẻ từng ý để giảm độ trễ và tiết kiệm quota RPM.
-- [ ] **`[P1]`** Cấu hình Reranker thật (`JINA_API_KEY` hoặc Cohere API) để nâng độ chính xác xếp hạng lại.
+- [x] **`[P0]`** **`[TV1]`** Chốt và tải **bộ văn bản pháp luật chính thức** từ Công báo Chính phủ và Cổng TTĐT Chính phủ (`data/raw/corpus/`: `36/2024/QH15`, `168/2024/NĐ-CP`, `238/2026/NĐ-CP`, `151/2024/NĐ-CP` và `100/2019/NĐ-CP` gắn `het_hieu_luc`, kèm danh mục 19 luật/VBHN 2025-2026 cho 6 nhóm pháp luật Demo).
+- [ ] **`[P0]`** **`[TV2]`** Khởi động Qdrant bằng Docker (`docker compose up -d`), đặt `VECTOR_BACKEND=qdrant` trong `.env`. *(Code kết nối, tự tạo lại collection khi lệch `embedding_dim` và tạo payload indexes cho `strategy`, `trang_thai`, `linh_vuc`, `doc_id` đã hoàn tất trong `retriever.py`; hiện chỉ cần mở Docker Desktop rồi chạy `docker compose up -d`.)*
+- [x] **`[P0]`** **`[TV2]`** Điền `GEMINI_API_KEY` cục bộ (`LLM_PROVIDER=gemini`, hỗ trợ xoay nhiều key + fallback `groq`/`openrouter`/`ollama`/`mock`, `EMBEDDING_PROVIDER=local_onnx` 0 quota) và kiểm thử thành công end-to-end.
+- [x] **`[P0]`** **`[TV1]`** Nâng cấp `parser.py`, `chunker.py` và `pipeline.py` cho văn bản dài thực tế: hỗ trợ cấp `Mục`, `Điểm a), b), c)`, **tự ghép bảng Markdown bị ngắt qua nhiều trang** (kèm hỗ trợ tùy chọn `pdfplumber`), đính kèm khoản xử phạt bổ sung/trừ điểm GPLX cuối Điều và **Parent-Child Context Expansion** khi đưa ngữ cảnh vào LLM và khung xem nguyên văn.
+- [x] **`[P0]`** **`[TV1]`** Tối ưu gọi API trong `retriever.py` / `pipeline.py`: **gộp batch `embed_texts`** qua `search_batch()`, lưu **cache vector SQLite chuẩn 3NF** (`chunk_embeddings`) theo lô 100 chunks.
+- [x] **`[P1]`** **`[TV1]`** Tích hợp đa nhà cung cấp Reranker thật trong `reranker.py`: hỗ trợ **`local_onnx`** (`BAAI/bge-reranker-v2-m3-int8` qua `fastembed`, 0 đồng), **`jina`** (`JINA_API_KEY`), **`cohere`** (`COHERE_API_KEY`) và fallback `lexical`.
 
 ### Giai đoạn 2: Tối ưu lõi Hybrid RAG và Kiểm soát ảo giác *(Hạn chót: Cuối Tuần 2)*
-- [ ] **`[P0]`** Tinh chỉnh `RERANK_CONFIDENCE_THRESHOLD` trên dữ liệu thật để nâng **Refusal Accuracy** từ `50%` (offline mẫu) lên **≥ 85-90%**.
-- [ ] **`[P0]`** Mở rộng từ điển thuật ngữ ghép pháp lý và bảng ánh xạ văn nói sang thuật ngữ luật trong `tokenizer.py` và `query_analyzer.py`.
-- [ ] **`[P0]`** Kiểm thử sâu **Query Decomposition** với tình huống đa hành vi (3-5 lỗi trong 1 câu hỏi) và đo độ trễ thực tế.
-- [ ] **`[P1]`** Kiểm thử nhánh **Corrective RAG (CRAG)** qua Google Search Grounding (ưu tiên `vbpl.vn`, `vanban.chinhphu.vn` và gắn nhãn `[Nguồn tra cứu trực tuyến]` rõ ràng).
+- [ ] **`[P0]`** **`[TV1]`** Tinh chỉnh `RERANK_CONFIDENCE_THRESHOLD` trên dữ liệu thật để nâng **Refusal Accuracy** từ `50%` (offline mẫu) lên **≥ 85-90%**.
+- [ ] **`[P0]`** **`[TV1]`** Mở rộng từ điển thuật ngữ ghép pháp lý (`LEGAL_COMPOUNDS`) và bảng ánh xạ văn nói sang thuật ngữ luật (`COLLOQUIAL_TO_LEGAL`) trong `tokenizer.py` và `query_analyzer.py`.
+- [ ] **`[P0]`** **`[TV1]`** Kiểm thử sâu **Query Decomposition** với tình huống đa hành vi (3-5 lỗi trong 1 câu hỏi) và đo độ trễ thực tế.
+- [ ] **`[P1]`** **`[TV2]`** Kiểm thử nhánh **Corrective RAG (CRAG)** qua Google Search Grounding (ưu tiên `vbpl.vn`, `vanban.chinhphu.vn` và gắn nhãn `[Nguồn tra cứu trực tuyến]` rõ ràng).
 
 ### Giai đoạn 3: Hoàn thiện ứng dụng Web và Trải nghiệm người dùng *(Hạn chót: Giữa Tuần 3)*
-- [ ] **`[P0]`** Nâng cấp giao diện và UX cho 3 màn hình chính (`ChatView`, `CompareView`, `DocumentsView`) dựa trên design system từ `ui-ux-pro-max`, đảm bảo hiển thị tốt trên cả desktop và mobile.
-- [ ] **`[P0]`** Thêm xác thực nhẹ (Admin Token / đăng nhập) bảo vệ các API quản trị (`POST /upload`, `PATCH /status`, `DELETE`).
-- [ ] **`[P1]`** Bổ sung **Streaming SSE** cho `/api/chat` để câu trả lời hiển thị mượt theo thời gian thực.
-- [ ] **`[P1]`** Thêm **lịch sử hội thoại nhiều lượt (multi-turn)** lưu trong DB chuẩn 3NF, **bắt buộc kèm bước Contextual Query Rewriting** trong `query_analyzer.py` (ghép ngữ cảnh câu hỏi trước, ví dụ *“Thế còn ô tô thì sao?”* thành *“Mức phạt vượt đèn đỏ đối với xe ô tô là bao nhiêu?”*, trước khi đưa vào BM25/Vector).
-- [ ] **`[P1]`** Thêm bộ lọc tra cứu nâng cao (`linh_vuc`, `loai_van_ban`, `so_hieu`, `trang_thai`) và tab **Dashboard Đánh giá** đọc `eval/ablation_results.json`.
+- [ ] **`[P0]`** **`[TV3]`** Nâng cấp giao diện và UX cho 3 màn hình chính (`ChatView`, `CompareView`, `DocumentsView`) dựa trên design system từ `ui-ux-pro-max`, đảm bảo hiển thị tốt trên cả desktop và mobile.
+- [ ] **`[P0]`** **`[TV3]`** Bổ sung ô nhập/lưu **Admin Key (`X-Admin-Key`)** trên `DocumentsView.tsx` *(phía Backend `routes_documents.py` đã hỗ trợ xác thực `X-Admin-Key` bảo vệ `POST /upload`, `PATCH /status`, `DELETE`)*.
+- [ ] **`[P1]`** **`[TV2]`** + **`[TV3]`** Bổ sung **Streaming SSE** cho `/api/chat` (`TV2` làm API backend, `TV3` tích hợp hiển thị trên `ChatView.tsx`).
+- [ ] **`[P1]`** **`[TV2]`** + **`[TV3]`** Thêm **lịch sử hội thoại nhiều lượt (multi-turn)** lưu trong DB chuẩn 3NF, **bắt buộc kèm bước Contextual Query Rewriting** trong `query_analyzer.py` (ghép ngữ cảnh câu hỏi trước, ví dụ *“Thế còn ô tô thì sao?”* thành *“Mức phạt vượt đèn đỏ đối với xe ô tô là bao nhiêu?”*, trước khi đưa vào BM25/Vector).
+- [ ] **`[P1]`** **`[TV2]`** + **`[TV3]`** Thêm bộ lọc tra cứu nâng cao (`loai_van_ban`, `so_hieu`, `trang_thai`), endpoint `GET /api/eval/results` (`TV2`) và tab **Dashboard Đánh giá (`EvalDashboardView.tsx`)** đọc `eval/ablation_results.json` (`TV3`).
 
 ### Giai đoạn 4: Thực nghiệm báo cáo, Sơ đồ và Bảo vệ *(Hạn chót: Cuối Tuần 3 đến đầu Tuần 4)*
-- [ ] **`[P0]`** Mở rộng `Golden Dataset` lên **60-80 câu hỏi có gán nhãn** trên bộ văn bản thật (đủ 6 nhóm: tra cứu trực tiếp, paraphrase đời thường, tình huống đa điều khoản, bảng biểu, lọc hiệu lực và ngoài phạm vi).
-- [ ] **`[P0]`** Bổ sung **Cache Embedding + Retry/Backoff (xử lý lỗi `429 Rate Limit` của Gemini Free Tier)** vào `eval/run_ablation.py` trước khi chạy hàng loạt 60-80 câu × 4 cấu hình.
-- [ ] **`[P0]`** Mở rộng `eval/run_ablation.py` đo thêm chỉ số Generation: `Faithfulness`, `Answer Relevancy`, `Citation Accuracy` (kết hợp LLM-as-a-Judge / RAGAS và chấm tay chéo).
-- [x] **`[P0]`** Hoàn thiện bộ tài liệu BA và biểu đồ cốt lõi trong `docs/legal-rag/` (`SRS`, `Use Case UML`, `Activity Swimlane`, `2 Sequence`, `ERD chuẩn 3NF`, `State Diagram`).
-- [ ] **`[P0]`** Hoàn thiện báo cáo, slide bảo vệ và quay **video demo dự phòng** (phòng sự cố mạng/quota API).
-- [ ] **`[P1]`** Bổ sung sơ đồ kiến trúc tổng thể (`d2-architect`) và xuất ảnh PNG nét cao chèn trực tiếp vào báo cáo Word/Slide.
+- [ ] **`[P0]`** **`[TV1]`** Mở rộng `Golden Dataset` lên **60-80 câu hỏi có gán nhãn** trên bộ văn bản thật (đủ 6 nhóm: tra cứu trực tiếp, paraphrase đời thường, tình huống đa điều khoản, bảng biểu, lọc hiệu lực và ngoài phạm vi).
+- [ ] **`[P0]`** **`[TV1]`** Bổ sung **Cache Embedding + Retry/Backoff (xử lý lỗi `429 Rate Limit` của Gemini Free Tier)** vào `eval/run_ablation.py` trước khi chạy hàng loạt 60-80 câu × 4 cấu hình.
+- [ ] **`[P0]`** **`[TV1]`** Mở rộng `eval/run_ablation.py` đo thêm chỉ số Generation: `Faithfulness`, `Answer Relevancy`, `Citation Accuracy` (kết hợp LLM-as-a-Judge / RAGAS và chấm tay chéo).
+- [x] **`[P0]`** **`[TV3]`** Hoàn thiện bộ tài liệu BA và biểu đồ cốt lõi trong `docs/legal-rag/` (`SRS`, `Use Case UML`, `Activity Swimlane`, `2 Sequence`, `ERD chuẩn 3NF`, `State Diagram`).
+- [ ] **`[P0]`** **`[TV3]`** + **`[Cả nhóm]`** Hoàn thiện báo cáo (tuân thủ `viet-style`), slide bảo vệ và quay **video demo dự phòng** (phòng sự cố mạng/quota API).
+- [ ] **`[P1]`** **`[TV3]`** Bổ sung sơ đồ kiến trúc tổng thể (`d2-architect`) và xuất ảnh PNG nét cao chèn trực tiếp vào báo cáo Word/Slide.
 
 ### Giai đoạn 5: Triển khai lên Web thật (Deployment và Tên miền) *(Ưu tiên `[P1]`, Tuần 4, trước bảo vệ 5-7 ngày)*
-- [ ] **Chuẩn bị code cho môi trường Production:**
-  - Cập nhật `frontend/src/api.ts` đọc biến `VITE_API_BASE_URL` và khai báo URL Frontend thật vào `CORS_ORIGINS` trên Backend.
-  - Bổ sung hỗ trợ `QDRANT_API_KEY` trong `backend/app/config.py` và `retriever.py` (nếu dùng Qdrant Cloud).
+- [ ] **`[TV2]`** **Chuẩn bị code cho môi trường Production:**
+  - Cập nhật `frontend/src/api.ts` đọc biến `VITE_API_BASE_URL` *(phối hợp `TV3`)* và khai báo URL Frontend thật vào `CORS_ORIGINS` trên Backend.
+  - *(Đã xong)* Hỗ trợ `QDRANT_API_KEY` trong `backend/app/config.py` và `retriever.py`.
   - Thêm giới hạn tần suất (Rate Limiting) cho `/api/chat` và `/api/compare` để bảo vệ quota `GEMINI_API_KEY`.
-- [ ] **Deploy lên Server / Hosting (chọn 1 phương án, ưu tiên không làm vỡ tiến độ Tuần 4):**
+- [ ] **`[TV2]`** + **`[TV3]`** **Deploy lên Server / Hosting (chọn 1 phương án, ưu tiên không làm vỡ tiến độ Tuần 4):**
   - *Phương án 1 (Khuyên dùng nếu có VPS / GitHub Student Pack):* Chạy **Docker Compose** (`frontend` Nginx + `backend` FastAPI + `qdrant` + **Caddy** HTTPS) trên 1 VPS Linux. Cách này **giữ nguyên được SQLite 3NF và Qdrant** (không phải viết lại sang PostgreSQL) và **không bị ngủ đông 40 giây** lúc hội đồng chấm.
   - *Phương án 2 (Miễn phí 100%, không cần VPS):* Frontend trên **Vercel** (`Root: frontend`) + Backend trên **Render** (`Root: backend`, điền `GEMINI_API_KEY` trên dashboard) + **Qdrant Cloud** (Free 1GB) + chuyển `store.py` sang **PostgreSQL** (**Neon/Supabase** Free). *(Lưu ý: mở sẵn web 1 phút trước giờ demo vì Render Free ngủ đông sau 15 phút.)*
-- [ ] **Gắn tên miền (Tùy chọn):**
+- [ ] **`[TV3]`** **Gắn tên miền (Tùy chọn):**
   - Dùng sẵn địa chỉ HTTPS miễn phí (`https://hethongphapluat.vercel.app`), **hoặc** đăng ký tên miền riêng (sinh viên VN có thể đăng ký `.id.vn` miễn phí 2 năm qua VNNIC) rồi trỏ bản ghi DNS về Server/Vercel đã deploy.
-- [ ] **Kiểm thử và Bảo mật sau Deploy:**
+- [ ] **`[Cả nhóm]`** **Kiểm thử và Bảo mật sau Deploy:**
   - Mở kiểm tra thực tế trên cả điện thoại và laptop, tạo mã QR gắn lên slide để hội đồng quét dùng thử trực tiếp.
-  - Thu hồi/xoay `GEMINI_API_KEY` cũ đã từng dán trong khung chat lúc phát triển trước khi bàn giao hoặc công khai dự án.
+  - **`[TV2]`** Thu hồi/xoay `GEMINI_API_KEY` cũ đã từng dán trong khung chat lúc phát triển trước khi bàn giao hoặc công khai dự án.
 
 ---
 
-## 3. Phân công nhóm 3 người và Quy ước nhánh Git
+## 3. Phân công nhiệm vụ chi tiết cho nhóm 3 thành viên
 
-| Thành viên | Nhánh làm việc | Trách nhiệm chính |
+### Bảng tổng quan phân công và ranh giới file (Zero-Conflict)
+
+| Thành viên | Vai trò chính | Nhánh Git | Thư mục / File sở hữu chính | Mục tiêu bàn giao chính |
+| :--- | :--- | :--- | :--- | :--- |
+| **Thành viên 1 (`TV1`)** | **AI / Hybrid RAG và Thực nghiệm** | `feat/ai-rag` | `data/raw/`, `data/eval/`, `backend/app/rag/{parser,chunker,tokenizer,embeddings,reranker,query_analyzer}.py`, `eval/run_ablation.py`, `backend/tests/test_rag_pipeline.py` | Tối ưu độ chính xác truy xuất, chống ảo giác, Golden Dataset 60-80 câu và bảng số liệu thực nghiệm `C1-C4`. |
+| **Thành viên 2 (`TV2`)** | **Backend, CSDL, Qdrant và Triển khai** | `feat/backend-api` | `docker-compose.yml`, `backend/app/{config,schemas,main}.py`, `backend/app/db/store.py`, `backend/app/api/`, `backend/app/rag/{retriever,llm,pipeline}.py` | Vận hành Qdrant Docker, Streaming SSE, lịch sử hội thoại 3NF, CRAG, Rate Limiting và deploy Backend. |
+| **Thành viên 3 (`TV3`)** | **Frontend Web, Sơ đồ và Báo cáo** | `feat/frontend-ui` | `frontend/`, `docs/`, `README.md` | Hoàn thiện UI/UX 3 màn hình, nhập Admin Key, Dashboard biểu đồ đánh giá, sơ đồ báo cáo, slide và video demo. |
+
+> **Quy tắc phối hợp:** `backend/app/schemas.py` và `frontend/src/types.ts` là hợp đồng dữ liệu chung. Khi `TV2` đổi tên hoặc kiểu trường JSON thì báo trước cho `TV1` và `TV3` đồng bộ. Riêng file `backend/app/rag/pipeline.py` cần trao đổi nhanh trước khi sửa để tránh xung đột.
+
+### 3.1. Thành viên 1 (`TV1`): AI / Hybrid RAG và Thực nghiệm (`feat/ai-rag`)
+- **Nền tảng đã có (Giai đoạn 1):** Bộ 5 văn bản Công báo Chính phủ toàn văn (`data/raw/corpus/`), `parser.py` tự ghép bảng nhiều trang, `chunker.py` hỗ trợ `Mục`/`Điểm`/đính kèm trừ điểm GPLX, Parent-Child Context Expansion, `search_batch()` + cache SQLite, `reranker.py` hỗ trợ `local_onnx`/`jina`/`cohere`/`lexical` và 28 bài test `pytest` đều đạt.
+
+| Mã việc | Ưu tiên | Hạn chót | Nội dung công việc và File thực hiện | Tiêu chí hoàn thành (DoD) |
+| :--- | :---: | :--- | :--- | :--- |
+| `TV1-1` | `[P0]` | Tuần 2 | Tinh chỉnh `RERANK_CONFIDENCE_THRESHOLD` và so sánh `lexical` với `local_onnx` (`BAAI/bge-reranker-v2-m3-int8`) trên bộ dữ liệu thật (`reranker.py`, `config.py`). | `Refusal Accuracy` đạt **≥ 85-90%** trên nhóm câu hỏi ngoài phạm vi mà không làm tụt `Recall@5`. |
+| `TV1-2` | `[P0]` | Tuần 2 | Mở rộng từ điển thuật ngữ ghép pháp lý (`LEGAL_COMPOUNDS`) và ánh xạ văn nói sang thuật ngữ luật (`COLLOQUIAL_TO_LEGAL`) phủ đủ 6 nhóm luật Demo (`tokenizer.py`, `query_analyzer.py`). | Bổ sung thuật ngữ trọng yếu cho cả 6 nhóm luật; các test tách từ và lọc lệch ngành tiếp tục pass. |
+| `TV1-3` | `[P0]` | Tuần 2 | Kiểm thử sâu **Query Decomposition** với tình huống 3-5 hành vi đa điều luật, đo độ trễ thực tế và bổ sung unit test (`query_analyzer.py`, `test_rag_pipeline.py`). | Tách đủ các hành vi pháp lý chính, không bỏ sót điều khoản phạt/trừ điểm GPLX và toàn bộ `pytest` pass. |
+| `TV1-4` | `[P0]` | Cuối Tuần 3 | Xây **Golden Dataset 60-80 câu hỏi có gán nhãn** phủ đủ 6 nhóm (tra cứu trực tiếp, paraphrase đời thường, tình huống đa điều khoản, bảng biểu, lọc hiệu lực và ngoài phạm vi) tại `data/eval/golden_dataset.json`. | Mỗi câu có đủ `question`, `category`, `expected_doc_ids`, `expected_articles`, `reference_answer` đã rà chéo với `TV3`. |
+| `TV1-5` | `[P0]` | Cuối Tuần 3 | Nâng cấp `eval/run_ablation.py`: tận dụng cache embedding SQLite, thêm retry/backoff cho lỗi `429 Rate Limit`, mở rộng đo `Faithfulness`, `Answer Relevancy`, `Citation Accuracy` và chạy 4 cấu hình `C1-C4`. | Xuất file `eval/ablation_results.json` sạch, tái lập được, chứng minh rõ `C4` vượt trội `C1`. |
+| `TV1-6` | `[P0]` | Tuần 4 | Phân tích các ca sai (error analysis), tinh chỉnh lần cuối ngưỡng/chunking/prompt phối hợp `TV2` và bàn giao bảng số liệu cho báo cáo và slide của `TV3`. | Có mục phân tích lỗi điển hình và bảng so sánh số liệu chuẩn để đưa thẳng vào báo cáo. |
+
+### 3.2. Thành viên 2 (`TV2`): Backend, CSDL, Qdrant và Triển khai (`feat/backend-api`)
+- **Nền tảng đã có (Giai đoạn 1):** CSDL SQLite chuẩn 3NF (`store.py`), xác thực tùy chọn `X-Admin-Key` (`routes_documents.py`), guard tự tạo lại collection khi lệch `embedding_dim` + payload index + `QDRANT_API_KEY` (`retriever.py`), xoay nhiều key Gemini + chuỗi dự phòng miễn phí (`groq`/`openrouter`/`ollama`/`mock`).
+
+| Mã việc | Ưu tiên | Hạn chót | Nội dung công việc và File thực hiện | Tiêu chí hoàn thành (DoD) |
+| :--- | :---: | :--- | :--- | :--- |
+| `TV2-1` | `[P0]` | Đầu Tuần 2 | Mở Docker Desktop, khởi chạy `docker compose up -d`, đặt `VECTOR_BACKEND=qdrant` và kiểm thử đồng bộ thêm/sửa/xóa/lọc hiệu lực giữa SQLite 3NF và Qdrant (`docker-compose.yml`, `retriever.py`, `store.py`). | `GET /api/health` báo `vector_backend: qdrant`; đổi trạng thái hiệu lực và xóa văn bản đồng bộ 100% trên Qdrant. |
+| `TV2-2` | `[P1]` | Cuối Tuần 2 | Kiểm thử nhánh **Corrective RAG (CRAG)** qua Google Search Grounding (giới hạn ưu tiên `vbpl.vn`, `vanban.chinhphu.vn`) và xử lý an toàn khi quá thời gian/lỗi mạng (`llm.py`, `pipeline.py`). | Khi câu hỏi thiếu căn cứ và bật CRAG thì trả về nội dung kèm nhãn `[Nguồn tra cứu trực tuyến]` và link gốc. |
+| `TV2-3` | `[P1]` | Giữa Tuần 3 | Nâng cấp `/api/chat` hỗ trợ **Streaming SSE** và thêm endpoint `GET /api/eval/results` đọc `eval/ablation_results.json` (`routes_chat.py`, `pipeline.py`, `llm.py`, `schemas.py`). | Trả chữ theo luồng mượt mà, gửi kèm citations khi kết thúc; endpoint đánh giá trả JSON hợp lệ cho Frontend. |
+| `TV2-4` | `[P1]` | Giữa Tuần 3 | Xây **lịch sử hội thoại nhiều lượt (multi-turn)** chuẩn 3NF (`sessions`, `messages` trong `store.py`, CRUD `/api/sessions`) kèm bước **Contextual Query Rewriting** phối hợp `TV1` (`query_analyzer.py`). | Mở lại được phiên chat cũ và hiểu đúng câu hỏi nối tiếp như *“Thế còn ô tô thì sao?”*. |
+| `TV2-5` | `[P1]` | Cuối Tuần 3 | Bổ sung bộ lọc tra cứu nâng cao (`loai_van_ban`, `so_hieu`, `trang_thai`) trên API tra cứu và thêm Rate Limiting cho `/api/chat`, `/api/compare` (`routes_chat.py`, `main.py`). | Bộ lọc hoạt động chính xác trên cả `memory` và `qdrant`; chặn quá tần suất trả mã `429` gọn gàng. |
+| `TV2-6` | `[P1]` | Tuần 4 | Chuẩn bị cấu hình Production (`CORS_ORIGINS`, Dockerfile/Compose hoặc Render + Qdrant Cloud), hỗ trợ `TV3` gắn URL Backend và thu hồi/xoay `GEMINI_API_KEY` cũ trước khi bàn giao. | Web thật gọi API HTTPS ổn định, không lộ khóa mật trong repo và có bản `.env.example` cập nhật. |
+
+### 3.3. Thành viên 3 (`TV3`): Frontend Web, Sơ đồ và Báo cáo (`feat/frontend-ui`)
+- **Nền tảng đã có (Giai đoạn 1):** 3 màn hình chạy ổn định (`ChatView.tsx`, `CompareView.tsx`, `DocumentsView.tsx`), lọc 6 nhóm luật và nạp nhanh danh mục 19 văn bản Công báo Chính phủ, bộ tài liệu BA và sơ đồ trong `docs/legal-rag/`, `npm run build` 0 lỗi và đã áp chuẩn `viet-style`.
+
+| Mã việc | Ưu tiên | Hạn chót | Nội dung công việc và File thực hiện | Tiêu chí hoàn thành (DoD) |
+| :--- | :---: | :--- | :--- | :--- |
+| `TV3-1` | `[P0]` | Giữa Tuần 3 | Nâng cấp giao diện và trải nghiệm người dùng cho `ChatView`, `CompareView`, `DocumentsView` theo hệ thống thiết kế `ui-ux-pro-max`, đảm bảo hiển thị gọn đẹp trên desktop và mobile. | Thống nhất màu sắc, typography, spacing; không vỡ bố cục ở màn hình 390px và 1440px. |
+| `TV3-2` | `[P0]` | Giữa Tuần 3 | Bổ sung ô nhập/lưu **Admin Key (`X-Admin-Key`)** trên `DocumentsView.tsx` (kèm gửi header trong `api.ts`) và thông báo dễ hiểu khi chưa xác thực hoặc sai khóa. | Upload, đổi hiệu lực và xóa văn bản hoạt động trơn tru khi bật `ADMIN_API_KEY` ở Backend. |
+| `TV3-3` | `[P1]` | Giữa Tuần 3 | Tích hợp **Streaming SSE**, sidebar lịch sử hội thoại, bộ lọc nâng cao (`loai_van_ban`, `so_hieu`, `trang_thai`) và bôi nổi đoạn trích dẫn trong panel nguyên văn (`ChatView.tsx`, `api.ts`, `types.ts`). | Hiển thị phản hồi theo thời gian thực, chuyển qua lại giữa các phiên chat và đối chiếu nhanh điều khoản nguồn. |
+| `TV3-4` | `[P1]` | Cuối Tuần 3 | Xây tab **Dashboard Đánh giá (`EvalDashboardView.tsx`)** vẽ biểu đồ so sánh 4 cấu hình Ablation Study từ endpoint `GET /api/eval/results` của `TV2`. | Biểu đồ hiển thị đầy đủ `Recall@5`, `MRR`, `NDCG@5`, `Refusal Accuracy`, `Latency` và `npm run build` 0 lỗi. |
+| `TV3-5` | `[P0]` | Tuần 4 | Bổ sung sơ đồ kiến trúc tổng thể (`d2-architect`), xuất ảnh PNG nét cao, biên tập báo cáo tổng kết (tuân thủ `viet-style`), dựng slide bảo vệ và quay **video demo dự phòng**. | Báo cáo, slide và video dự phòng sẵn sàng trước ngày bảo vệ ít nhất 2 ngày. |
+| `TV3-6` | `[P1]` | Tuần 4 | Cập nhật `frontend/src/api.ts` đọc `VITE_API_BASE_URL`, deploy Frontend (Vercel hoặc Nginx Docker), kiểm thử thực tế trên điện thoại và laptop, gắn mã QR dùng thử lên slide. | Truy cập HTTPS ổn định từ thiết bị ngoài, không lỗi CORS. |
+
+### 3.4. Lịch đồng bộ và điểm bàn giao giữa các thành viên
+
+| Mốc thời gian | Hoạt động đồng bộ | Đầu ra phải khớp trước khi ghép nhánh |
 | :--- | :--- | :--- |
-| **Người 1 (AI / RAG và Thực nghiệm)** | `feat/ai-rag` | Dữ liệu thật `vbpl.vn`, `parser.py`, `chunker.py` (Parent-Child), `tokenizer.py`, batch embedding, `reranker.py`, `query_analyzer.py`, `Golden Dataset` 60-80 câu, `eval/run_ablation.py` (cache + retry 429). |
-| **Người 2 (Backend và Infra)** | `feat/backend-api` | Docker Qdrant, `store.py` (3NF), xác thực Admin, Rate Limiting, CRAG grounding, Streaming SSE, lịch sử multi-turn + Contextual Query Rewriting, cấu hình deploy Backend. |
-| **Người 3 (Frontend, Sơ đồ và Báo cáo)** | `feat/frontend-ui` | Nâng cấp UI/UX (`ui-ux-pro-max`) cho `ChatView`, `CompareView`, `DocumentsView`, tab biểu đồ đánh giá, deploy Frontend Vercel, tổng hợp báo cáo và slide. |
+| **Đầu Tuần 2** | `TV2` bật Qdrant Docker + xác nhận schema API; `TV1` và `TV3` kéo bản mới nhất từ `main`. | `docker compose up -d` chạy xanh; `pytest` pass trên cả `memory` và `qdrant`. |
+| **Cuối Tuần 2** | `TV1` hoàn tất tinh chỉnh ngưỡng/từ điển/Decomposition; `TV2` chốt nhánh CRAG. | `Refusal Accuracy` đạt mục tiêu; nhánh CRAG trả nhãn nguồn trực tuyến chuẩn. |
+| **Giữa Tuần 3** | Ghép `feat/backend-api` và `feat/frontend-ui` vào `dev` (`TV2-3`, `TV2-4`, `TV3-1`, `TV3-2`, `TV3-3`). | Streaming SSE, Admin Key và lịch sử hội thoại chạy thông end-to-end. |
+| **Cuối Tuần 3** | `TV1` xuất `eval/ablation_results.json` trên 60-80 câu thật; `TV2` mở `/api/eval/results`; `TV3` hoàn thiện `EvalDashboardView.tsx`. | Có đủ bảng số liệu thực nghiệm và biểu đồ trực quan ngay trên Web. |
+| **Tuần 4** | Đóng băng code, kiểm thử chung trên `dev` → merge `main`, deploy Web thật, hoàn thiện báo cáo, slide và video demo. | `pytest` + `npm run build` 0 lỗi; URL demo và video dự phòng hoạt động ổn định. |
 
 > **Quy tắc Git:** Không push trực tiếp vào `main` khi làm song song. Tạo PR từ `feat/*` vào `dev` để ghép và test chung (`pytest` + `npm run build`), ổn định cuối tuần mới merge `dev` → `main`.
 
