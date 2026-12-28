@@ -1,0 +1,170 @@
+@startuml
+title Sơ đồ Cơ sở dữ liệu (ERD chuẩn 3NF - 9 bảng)\nHệ thống Tra cứu, Phân tích Tình huống và Hỏi đáp Pháp luật Việt Nam (Hybrid RAG)
+
+hide circle
+hide stereotype
+skinparam linetype ortho
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Segoe UI"
+skinparam defaultFontSize 12
+skinparam nodesep 60
+skinparam ranksep 78
+skinparam padding 6
+skinparam RoundCorner 8
+
+skinparam package {
+    BackgroundColor #F8FAFC
+    BorderColor #94A3B8
+    BorderThickness 1.5
+    FontColor #0F172A
+    FontStyle bold
+    FontSize 13
+}
+
+<style>
+classDiagram {
+    class {
+        BackgroundColor #FFFFFF
+        LineColor #334155
+        LineThickness 1.4
+        FontColor #0F172A
+        header {
+            BackgroundColor #F1F5F9
+            FontColor #0F172A
+            FontStyle bold
+        }
+    }
+}
+arrow {
+    LineColor #475569
+    LineThickness 1.2
+    FontColor #1E293B
+    FontSize 11
+}
+</style>
+
+package "Cụm Kho Văn bản Pháp luật và Vector Cache" <<Rectangle>> {
+    entity "legal_domains\n(Danh mục 6 nhóm luật)" as legal_domains {
+        * domain_id : TEXT <<PK>>
+        --
+        * name : TEXT
+        * representative_laws : TEXT
+        * description : TEXT
+        * sort_order : INTEGER
+    }
+
+    entity "documents\n(Văn bản quy phạm pháp luật)" as documents {
+        * doc_id : TEXT <<PK>>
+        --
+          replaced_by_doc_id : TEXT <<FK>>
+        * linh_vuc : TEXT <<FK>>
+        * so_hieu : TEXT <<UK>>
+        * ten_van_ban : TEXT
+        * loai_van_ban : TEXT
+        * ngay_ban_hanh : TEXT
+        * ngay_hieu_luc : TEXT
+        * trang_thai : TEXT
+        * source_url : TEXT
+        * filename : TEXT
+        * created_at : TEXT
+    }
+
+    entity "chunks\n(Phân đoạn điều khoản)" as chunks {
+        * chunk_id : TEXT <<PK>>
+        --
+        * doc_id : TEXT <<FK>>
+        * strategy : TEXT <<UK>>
+        * chunk_index : INTEGER <<UK>>
+        * chuong : TEXT
+        * dieu : TEXT
+        * khoan : TEXT
+        * is_table : INTEGER
+        * content : TEXT
+    }
+
+    entity "chunk_embeddings\n(Cache vector theo mô hình)" as chunk_embeddings {
+        * chunk_id : TEXT <<PK, FK>>
+        * model_key : TEXT <<PK>>
+        --
+        * dim : INTEGER
+        * vector_blob : BLOB
+    }
+}
+
+package "Cụm Hội thoại, Truy vết Trích dẫn và Thực nghiệm" <<Rectangle>> {
+    entity "chat_sessions\n(Phiên hội thoại)" as chat_sessions {
+        * session_id : TEXT <<PK>>
+        --
+        * title : TEXT
+        * created_at : TEXT
+        * updated_at : TEXT
+    }
+
+    entity "chat_logs\n(Nhật ký hỏi đáp)" as chat_logs {
+        * log_id : INTEGER <<PK>>
+        --
+          session_id : TEXT <<FK>>
+        * query : TEXT
+        * mode : TEXT
+        * refused : INTEGER
+        * used_crag : INTEGER
+        * answer : TEXT
+        * latency_ms : REAL
+        * created_at : TEXT
+    }
+
+    entity "chat_log_sub_queries\n(Truy vấn con - 1NF)" as chat_log_sub_queries {
+        * sub_query_id : INTEGER <<PK>>
+        --
+        * log_id : INTEGER <<FK>>
+        * seq_order : INTEGER <<UK>>
+        * sub_query : TEXT
+    }
+
+    entity "message_citations\n(Trích dẫn và điểm)" as message_citations {
+        * citation_id : TEXT <<PK>>
+        --
+        * log_id : INTEGER <<FK>>
+        * chunk_id : TEXT <<FK>>
+        * citation_index : INTEGER
+        * bm25_score : REAL
+        * vector_score : REAL
+        * rrf_score : REAL
+        * rerank_score : REAL
+    }
+
+    entity "eval_runs\n(Kết quả Ablation Study)" as eval_runs {
+        * eval_id : TEXT <<PK>>
+        --
+        * config_name : TEXT
+        * num_questions : INTEGER
+        * recall_at_5 : REAL
+        * mrr : REAL
+        * ndcg_at_5 : REAL
+        * refusal_accuracy : REAL
+        * avg_latency_ms : REAL
+        * run_at : TEXT
+    }
+}
+
+' Quan hệ khóa ngoại
+legal_domains ||--o{ documents : "  phân loại\n  (linh_vuc)  "
+documents |o--o{ documents : "thay thế bởi\n(replaced_by_doc_id)  "
+documents ||--o{ chunks : "  được cắt thành\n  (ON DELETE CASCADE)  "
+chunks ||--o{ chunk_embeddings : "  lưu vector cache\n  (ON DELETE CASCADE)  "
+
+chat_sessions |o--o{ chat_logs : "  chứa lượt hỏi đáp\n  (ON DELETE SET NULL)  "
+chat_logs ||--o{ chat_log_sub_queries : "  tách truy vấn con\n  (ON DELETE CASCADE)  "
+chat_logs ||--o{ message_citations : "  dẫn chiếu\n  (ON DELETE CASCADE)  "
+chunks ||--o{ message_citations : "  được trích dẫn\n  (ON DELETE CASCADE)  "
+
+' Căn vị trí eval_runs gọn cạnh chat_sessions
+chat_sessions -[hidden]right- eval_runs
+
+legend bottom
+  Quy ước:  * = NOT NULL  |  <<PK>> = Khóa chính  |  <<FK>> = Khóa ngoại  |  <<UK>> = Duy nhất (UNIQUE)
+  Ràng buộc tổ hợp:  chunks UNIQUE(doc_id, strategy, chunk_index)  |  chat_log_sub_queries UNIQUE(log_id, seq_order)
+endlegend
+
+@enduml

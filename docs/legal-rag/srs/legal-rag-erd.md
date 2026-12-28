@@ -1,120 +1,143 @@
 ---
 type: srs-erd
 feature: legal-rag
-updated: 2026-12-25
+updated: 2026-12-28
 ---
 
-# Tra cứu Pháp luật Việt Nam: Entity Relationship Diagram (Chuẩn 3NF)
+# Tra cứu Pháp luật Việt Nam: Entity Relationship Diagram (Chuẩn 3NF, 9 bảng thống nhất)
 
-> Scope: Mô hình dữ liệu quan hệ **đạt chuẩn 3NF** cho kho văn bản pháp luật, phân đoạn điều khoản, lịch sử hội thoại, truy vấn con và kết quả đánh giá thực nghiệm.
+> Scope: Mô hình dữ liệu quan hệ **chuẩn 3NF thống nhất gồm 9 bảng** (6 bảng đã triển khai thực tế trong SQLite ở Giai đoạn 1 và 3 bảng mở rộng theo lộ trình Giai đoạn 3-4). Bản nguồn PlantUML tương đương nằm tại [legal-rag-erd.puml](./legal-rag-erd.puml).
 
 ## Diagram
 
+![Sơ đồ Cơ sở dữ liệu Thống nhất (ERD chuẩn 3NF - 9 bảng)](./legal-rag-erd.png)
+
+*Bản nguồn PlantUML: [legal-rag-erd.puml](./legal-rag-erd.puml) · Bản vector: [legal-rag-erd.svg](./legal-rag-erd.svg).*
+
 ```mermaid
 erDiagram
-    LEGAL_DOCUMENT ||--o{ LEGAL_CHUNK : "duoc tach thanh"
-    LEGAL_DOCUMENT ||--o{ LEGAL_DOCUMENT : "thay the boi"
-    CHAT_SESSION ||--o{ CHAT_MESSAGE : "chua luot hoi dap"
-    CHAT_MESSAGE ||--o{ CHAT_SUB_QUERY : "tach thanh"
-    CHAT_MESSAGE ||--o{ MESSAGE_CITATION : "dan chieu"
-    LEGAL_CHUNK ||--o{ MESSAGE_CITATION : "duoc trich dan trong"
+    legal_domains ||--o{ documents : "phan loai (linh_vuc)"
+    documents |o--o{ documents : "thay the boi (replaced_by_doc_id)"
+    documents ||--o{ chunks : "duoc cat thanh (ON DELETE CASCADE)"
+    chunks ||--o{ chunk_embeddings : "luu vector cache (ON DELETE CASCADE)"
+    chat_sessions |o--o{ chat_logs : "chua luot hoi dap (ON DELETE SET NULL)"
+    chat_logs ||--o{ chat_log_sub_queries : "tach thanh truy van con (ON DELETE CASCADE)"
+    chat_logs ||--o{ message_citations : "dan chieu (ON DELETE CASCADE)"
+    chunks ||--o{ message_citations : "duoc trich dan trong (ON DELETE CASCADE)"
 
-    LEGAL_DOCUMENT {
-        string doc_id PK "ma dinh danh duy nhat cua van ban"
-        string replaced_by_doc_id FK "ma van ban thay the neu co"
-        string so_hieu UK "so hieu duy nhat, vd 168/2024/ND-CP"
-        string ten_van_ban "ten day du cua van ban"
-        string loai_van_ban "Luat | Nghi dinh | Thong tu | Quyet dinh"
-        string linh_vuc "giao_thong | lao_dong | khac"
-        date ngay_ban_hanh "ngay ky ban hanh"
-        date ngay_hieu_luc "ngay bat dau co hieu luc"
-        string trang_thai "con_hieu_luc | sua_doi | het_hieu_luc"
-        string source_url "link nguon chinh thong vbpl.vn"
-        string filename "ten file goc da tai len"
-        datetime created_at "thoi diem nap vao he thong"
+    legal_domains {
+        TEXT domain_id PK "ma nhom luat (6 nhom Demo)"
+        TEXT name "ten nhom phap luat"
+        TEXT representative_laws "van ban tieu bieu"
+        TEXT description "pham vi dieu chinh"
+        INTEGER sort_order "thu tu hien thi"
     }
 
-    LEGAL_CHUNK {
-        string chunk_id PK "ma dinh danh doan van ban"
-        string doc_id FK "thuoc van ban nao"
-        string strategy "structure | fixed"
-        string chuong "ten chuong cha neu co"
-        string dieu "so dieu, vd Dieu 7"
-        string khoan "so khoan neu tach theo khoan"
-        boolean is_table "danh dau doan chua bang bieu"
-        int chunk_index "thu tu doan trong van ban"
-        string content "noi dung doan kem header ngu canh"
+    documents {
+        TEXT doc_id PK "ma dinh danh duy nhat van ban"
+        TEXT replaced_by_doc_id FK "ma van ban thay the (nullable)"
+        TEXT linh_vuc FK "ma nhom luat (legal_domains)"
+        TEXT so_hieu UK "so hieu duy nhat, vd 168/2024/ND-CP"
+        TEXT ten_van_ban "ten day du cua van ban"
+        TEXT loai_van_ban "Luat | Nghi dinh | Thong tu | VBHN"
+        TEXT ngay_ban_hanh "ngay ky ban hanh"
+        TEXT ngay_hieu_luc "ngay bat dau co hieu luc"
+        TEXT trang_thai "con_hieu_luc | sua_doi | het_hieu_luc"
+        TEXT source_url "link nguon chinh thong vbpl.vn/congbao"
+        TEXT filename "ten file goc da tai len"
+        TEXT created_at "thoi diem nap vao he thong"
     }
 
-    CHAT_SESSION {
-        string session_id PK "ma phien hoi thoai"
-        string title "tieu de tom tat phien tra cuu"
-        datetime created_at "thoi diem tao phien"
-        datetime updated_at "lan tuong tac gan nhat"
+    chunks {
+        TEXT chunk_id PK "ma dinh danh doan van ban"
+        TEXT doc_id FK "thuoc van ban nao"
+        TEXT strategy UK "structure | fixed"
+        INTEGER chunk_index UK "thu tu doan (UNIQUE doc_id, strategy, chunk_index)"
+        TEXT chuong "ten chuong/muc cha neu co"
+        TEXT dieu "so dieu, vd Dieu 7"
+        TEXT khoan "so khoan neu tach theo khoan"
+        INTEGER is_table "co bang bieu (0 | 1)"
+        TEXT content "noi dung doan kem header ngu canh"
     }
 
-    CHAT_MESSAGE {
-        string message_id PK "ma luot hoi dap"
-        string session_id FK "thuoc phien nao"
-        string query "cau hoi hoac tinh huong nguoi dung"
-        string mode "hybrid | naive"
-        boolean refused "co tu choi tra loi chong ao giac"
-        boolean used_crag "co dung tra cuu truc tuyen CRAG"
-        string answer "noi dung cau tra loi"
-        decimal latency_ms "thoi gian phan hoi (ms)"
-        datetime created_at "thoi diem ghi nhan"
+    chunk_embeddings {
+        TEXT chunk_id PK,FK "ma doan van ban"
+        TEXT model_key PK "ten mo hinh embedding"
+        INTEGER dim "so chieu vector"
+        BLOB vector_blob "mang float32 nhi phan da cache"
     }
 
-    CHAT_SUB_QUERY {
-        string sub_query_id PK "ma truy van con"
-        string message_id FK "thuoc luot hoi dap nao"
-        int seq_order "thu tu y da phan ra"
-        string sub_query "noi dung truy van con chuan thuat ngu luat"
+    chat_sessions {
+        TEXT session_id PK "ma phien hoi thoai (GD 3)"
+        TEXT title "tieu de tom tat phien tra cuu"
+        TEXT created_at "thoi diem tao phien"
+        TEXT updated_at "lan tuong tac gan nhat"
     }
 
-    MESSAGE_CITATION {
-        string citation_id PK "ma trich dan"
-        string message_id FK "thuoc luot tra loi nao"
-        string chunk_id FK "tro ve doan dieu khoan goc"
-        int citation_index "thu tu nhan [Nguon N]"
-        decimal bm25_score "diem tu khoa BM25"
-        decimal vector_score "diem ngu nghia Vector"
-        decimal rrf_score "diem hop nhat RRF"
-        decimal rerank_score "diem xep hang lai cuoi cung"
+    chat_logs {
+        INTEGER log_id PK "ma luot hoi dap tu tang"
+        TEXT session_id FK "thuoc phien nao (nullable, GD 3)"
+        TEXT query "cau hoi hoac tinh huong nguoi dung"
+        TEXT mode "hybrid | naive"
+        INTEGER refused "co tu choi tra loi (0 | 1)"
+        INTEGER used_crag "co dung tra cuu CRAG (0 | 1)"
+        TEXT answer "noi dung cau tra loi"
+        REAL latency_ms "thoi gian phan hoi (ms)"
+        TEXT created_at "thoi diem ghi nhan"
     }
 
-    EVAL_RUN {
-        string eval_id PK "ma lan chay thuc nghiem"
-        string config_name "C1 | C2 | C3 | C4"
-        int num_questions "so cau hoi kiem thu"
-        decimal recall_at_5 "do phu top 5 dieu khoan"
-        decimal mrr "thu hang nghich dao trung binh"
-        decimal ndcg_at_5 "chat luong xep hang top 5"
-        decimal refusal_accuracy "ty le tu choi dung ngoai pham vi"
-        decimal avg_latency_ms "do tre trung binh (ms)"
-        datetime run_at "thoi diem thuc nghiem"
+    chat_log_sub_queries {
+        INTEGER sub_query_id PK "ma truy van con tu tang"
+        INTEGER log_id FK "thuoc luot hoi dap nao"
+        INTEGER seq_order UK "thu tu y phan ra (UNIQUE log_id, seq_order)"
+        TEXT sub_query "noi dung truy van con chuan thuat ngu luat"
+    }
+
+    message_citations {
+        TEXT citation_id PK "ma trich dan (GD 3)"
+        INTEGER log_id FK "thuoc luot hoi dap nao"
+        TEXT chunk_id FK "tro ve doan dieu khoan goc"
+        INTEGER citation_index "thu tu nhan [Nguon N]"
+        REAL bm25_score "diem tu khoa BM25"
+        REAL vector_score "diem ngu nghia Vector"
+        REAL rrf_score "diem hop nhat RRF"
+        REAL rerank_score "diem xep hang lai cuoi cung"
+    }
+
+    eval_runs {
+        TEXT eval_id PK "ma lan chay thuc nghiem (GD 4)"
+        TEXT config_name "C1 | C2 | C3 | C4"
+        INTEGER num_questions "so cau hoi kiem thu"
+        REAL recall_at_5 "do phu top 5 dieu khoan"
+        REAL mrr "thu hang nghich dao trung binh"
+        REAL ndcg_at_5 "chat luong xep hang top 5"
+        REAL refusal_accuracy "ty le tu choi dung ngoai pham vi"
+        REAL avg_latency_ms "do tre trung binh (ms)"
+        TEXT run_at "thoi diem thuc nghiem"
     }
 ```
 
 ## Entity Reference
 
-| Entity | Purpose | Key attributes |
-| --- | --- | --- |
-| `LEGAL_DOCUMENT` | Lưu siêu dữ liệu và trạng thái hiệu lực của văn bản quy phạm pháp luật | `doc_id`, `so_hieu` (`UNIQUE`), `trang_thai`, `replaced_by_doc_id` |
-| `LEGAL_CHUNK` | Lưu từng đoạn văn bản đã cắt (`structure` hoặc `fixed`), không lặp thông tin từ văn bản cha | `chunk_id`, `doc_id`, `strategy`, `dieu`, `khoan`, `is_table` |
-| `CHAT_SESSION` | Gom nhóm các lượt hỏi đáp nhiều vòng của người dùng | `session_id`, `title`, `updated_at` |
-| `CHAT_MESSAGE` | Nhật ký câu hỏi, câu trả lời, chế độ tìm kiếm, cờ từ chối và cờ CRAG | `message_id`, `session_id`, `mode`, `refused`, `used_crag`, `latency_ms` |
-| `CHAT_SUB_QUERY` | Lưu từng truy vấn con nguyên tố được phân rã từ câu hỏi tình huống (đảm bảo 1NF) | `sub_query_id`, `message_id`, `seq_order`, `sub_query` |
-| `MESSAGE_CITATION` | Truy vết chính xác mỗi nhãn `[Nguồn X]` về đoạn văn bản và điểm số | `citation_id`, `message_id`, `chunk_id`, `bm25_score`, `vector_score`, `rerank_score` |
-| `EVAL_RUN` | Lưu kết quả thực nghiệm đối chứng (Ablation Study) cho Dashboard và báo cáo | `eval_id`, `config_name`, `recall_at_5`, `mrr`, `ndcg_at_5`, `refusal_accuracy` |
+| Bảng | Trạng thái | Mục đích | Khóa và ràng buộc chính |
+| :--- | :--- | :--- | :--- |
+| `legal_domains` | Đã triển khai (GĐ 1) | Danh mục 6 nhóm pháp luật Việt Nam cho bản Demo | `domain_id` (`PK`) |
+| `documents` | Đã triển khai (GĐ 1) | Siêu dữ liệu và trạng thái hiệu lực văn bản quy phạm pháp luật | `doc_id` (`PK`), `so_hieu` (`UNIQUE`), `linh_vuc` (`FK`), `replaced_by_doc_id` (`FK` tự tham chiếu) |
+| `chunks` | Đã triển khai (GĐ 1) | Phân đoạn văn bản (`structure` hoặc `fixed`), không lặp cột văn bản cha | `chunk_id` (`PK`), `doc_id` (`FK`), `UNIQUE(doc_id, strategy, chunk_index)` |
+| `chunk_embeddings` | Đã triển khai (GĐ 1) | Cache vector nhị phân (`float32` BLOB) theo từng mô hình để không gọi lại API | `PK(chunk_id, model_key)`, `chunk_id` (`FK`) |
+| `chat_logs` | Đã triển khai (GĐ 1) | Nhật ký câu hỏi, câu trả lời, chế độ tìm kiếm, cờ từ chối, cờ CRAG và độ trễ | `log_id` (`PK`); cột `session_id` (`FK` nullable) bổ sung ở GĐ 3 |
+| `chat_log_sub_queries` | Đã triển khai (GĐ 1) | Từng truy vấn con nguyên tố tách từ tình huống đa hành vi (đảm bảo 1NF) | `sub_query_id` (`PK`), `log_id` (`FK`), `UNIQUE(log_id, seq_order)` |
+| `chat_sessions` | Mở rộng (GĐ 3) | Gom nhóm các lượt hỏi đáp nhiều vòng (`multi-turn`) của người dùng | `session_id` (`PK`) |
+| `message_citations` | Mở rộng (GĐ 3) | Truy vết từng nhãn `[Nguồn X]` về đoạn gốc và bảng điểm thành phần | `citation_id` (`PK`), `log_id` (`FK`), `chunk_id` (`FK`) |
+| `eval_runs` | Mở rộng (GĐ 4) | Lưu kết quả thực nghiệm đối chứng Ablation Study (`C1-C4`) cho Dashboard | `eval_id` (`PK`) |
 
 ## Notes & Assumptions
 
 ### Đánh giá chuẩn hóa 1NF / 2NF / 3NF
-- **1NF (Giá trị nguyên tố):** Mọi cột đều lưu giá trị đơn. Danh sách truy vấn con đã được tách từ cột đa trị `sub_queries` sang bảng `CHAT_SUB_QUERY`.
-- **2NF (Không phụ thuộc bộ phận):** Tất cả 7 bảng đều dùng khóa chính đơn (`PK`), do đó tự động loại bỏ hoàn toàn phụ thuộc hàm bộ phận.
-- **3NF (Không phụ thuộc bắc cầu):** Đã loại bỏ `so_hieu`, `ten_van_ban`, `trang_thai`, `source_url` khỏi `LEGAL_CHUNK`; mọi thông tin văn bản cha được lấy qua `INNER JOIN LEGAL_DOCUMENT`. Quan hệ văn bản thay thế dùng khóa ngoại tự tham chiếu `replaced_by_doc_id` thay vì chuỗi tự do.
+- **1NF (Giá trị nguyên tố):** Mọi cột đều lưu giá trị đơn. Danh sách truy vấn con được tách từ cột đa trị sang bảng `chat_log_sub_queries` (không dùng chuỗi JSON trong `chat_logs`).
+- **2NF (Không phụ thuộc bộ phận):** 8/9 bảng dùng khóa chính đơn (`PK`). Riêng bảng `chunk_embeddings` dùng khóa chính tổ hợp `(chunk_id, model_key)`; cả hai thuộc tính ngoài khóa là `dim` và `vector_blob` đều phụ thuộc đầy đủ vào cả `chunk_id` lẫn `model_key` nên đạt 2NF.
+- **3NF (Không phụ thuộc bắc cầu):** Loại bỏ hoàn toàn `so_hieu`, `ten_van_ban`, `linh_vuc`, `trang_thai`, `source_url` khỏi bảng `chunks`; thông tin văn bản cha được lấy qua `INNER JOIN documents`. Tên và mô tả nhóm luật tách riêng vào `legal_domains`; quan hệ văn bản thay thế dùng khóa ngoại tự tham chiếu `replaced_by_doc_id`.
 
 ### Phi chuẩn hóa có kiểm soát (Controlled Denormalization) trong Vector DB
-- Riêng trên **Qdrant** (CSDL Vector phục vụ truy xuất tốc độ cao), hệ thống chủ động lưu kèm `trang_thai` và `strategy` trong **payload của vector** để lọc hiệu lực tức thì khi tìm kiếm ngữ nghĩa mà không cần join. Mỗi khi Quản trị viên đổi trạng thái trong `LEGAL_DOCUMENT`, backend đồng bộ lại payload Qdrant tương ứng.
-- Trong mã nguồn SQLite hiện tại (`backend/app/db/store.py`), 4 bảng đã được chuẩn hóa 3NF gồm `documents`, `chunks`, `chat_logs` và `chat_log_sub_queries`. Các bảng `CHAT_SESSION`, `MESSAGE_CITATION` và `EVAL_RUN` là thiết kế đích cho các nâng cấp hội thoại nhiều lượt và lưu lịch sử thực nghiệm.
+- Trên **Qdrant** (CSDL Vector phục vụ truy xuất tốc độ cao), hệ thống chủ động lưu kèm `strategy`, `linh_vuc`, `trang_thai` và `doc_id` trong **payload của vector** (có đánh keyword index) để lọc hiệu lực và lĩnh vực tức thì mà không cần join. Mỗi khi Quản trị viên đổi trạng thái hoặc xóa trong `documents`, backend đồng bộ lại payload Qdrant tương ứng.
+- Mã nguồn SQLite thực tế nằm tại `backend/app/db/store.py` (6 bảng GĐ 1). Sơ đồ PlantUML đồng bộ 100% nằm tại [legal-rag-erd.puml](./legal-rag-erd.puml).
