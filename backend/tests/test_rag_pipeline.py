@@ -995,3 +995,249 @@ def test_ungrounded_llm_answer_flips_to_refused_without_wrong_domain_citations(
     assert resp.refused is True
     assert resp.citations == []
     assert "[KHÔNG_ĐỦ_CĂN_CỨ]" not in resp.answer
+
+
+def test_parser_merges_multipage_markdown_tables():
+    from app.rag.parser import _merge_multipage_markdown_tables
+
+    # Trường hợp 1: bảng trang sau lặp lại dòng header + separator giống hệt
+    repeated_header_doc = (
+        "Điều 7. Bảng mức phạt\n\n"
+        "| Hành vi | Mức phạt |\n"
+        "| --- | --- |\n"
+        "| Vượt đèn đỏ | 4-6 triệu |\n\n"
+        "| Hành vi | Mức phạt |\n"
+        "| --- | --- |\n"
+        "| Quên bằng lái | 200-300 nghìn |\n\n"
+        "Điều 8. Quy định khác"
+    )
+    merged_1 = _merge_multipage_markdown_tables(repeated_header_doc)
+    assert merged_1.count("| Hành vi | Mức phạt |") == 1
+    assert "| Vượt đèn đỏ | 4-6 triệu |\n| Quên bằng lái | 200-300 nghìn |" in merged_1
+    assert "Điều 8. Quy định khác" in merged_1
+
+    # Trường hợp 2: bảng trang sau chỉ gồm các dòng dữ liệu nối tiếp cùng số cột
+    continuation_doc = (
+        "| Hành vi | Mức phạt |\n"
+        "| --- | --- |\n"
+        "| Vượt đèn đỏ | 4-6 triệu |\n\n"
+        "| Đi ngược chiều | 4-6 triệu |"
+    )
+    merged_2 = _merge_multipage_markdown_tables(continuation_doc)
+    assert "| Vượt đèn đỏ | 4-6 triệu |\n| Đi ngược chiều | 4-6 triệu |" in merged_2
+
+
+def test_parent_child_context_expansion_enriches_child_khoan_with_sibling_context(
+    tmp_path: Path,
+):
+    pipeline = _make_pipeline(tmp_path)
+    long_filler = "Áp dụng đối với người điều khiển phương tiện thực hiện đúng quy trình xử lý vi phạm theo biên bản. " * 9
+    doc_text = (
+        "Chương II\nXỬ PHẠT VI PHẠM HÀNH CHÍNH\n\n"
+        "Điều 99. Quy định thử nghiệm Parent-Child\n"
+        f"1. Hành vi vi phạm tốc độ trên đường nội thị: phạt tiền từ 800.000 đồng đến 1.000.000 đồng. {long_filler}\n"
+        f"2. Hành vi không nhường đường cho xe ưu tiên: phạt tiền từ 4.000.000 đồng đến 6.000.000 đồng. {long_filler}\n"
+        "3. Ngoài việc bị áp dụng hình thức xử phạt chính, người vi phạm thực hiện hành vi quy định tại khoản 1 Điều này còn bị trừ điểm giấy phép lái xe là 02 điểm.\n"
+    )
+    meta = DocumentCreateMeta(
+        so_hieu="999/2026/NĐ-CP",
+        ten_van_ban="Nghị định kiểm thử Parent-Child",
+        linh_vuc="tai_nguyen_giao_thong",
+        trang_thai="con_hieu_luc",
+        source_url="https://congbao.chinhphu.vn",
+    )
+    pipeline.ingest_text("pc_test.txt", doc_text, meta)
+
+    struct_chunks = [
+        c for c in pipeline.retriever._chunks["structure"].values() if c.dieu == "Điều 99"
+    ]
+    assert len(struct_chunks) >= 3
+    child_k1 = next(c for c in struct_chunks if c.khoan == "Khoản 1")
+    orig_content = child_k1.content
+
+    from app.schemas import RetrievedChunkScore
+
+    candidate = RetrievedChunkScore(
+        chunk_id=child_k1.chunk_id,
+        doc_id=child_k1.doc_id,
+        so_hieu=child_k1.so_hieu,
+        ten_van_ban=child_k1.ten_van_ban,
+        linh_vuc=child_k1.linh_vuc,
+        dieu=child_k1.dieu,
+        khoan=child_k1.khoan,
+        trang_thai=child_k1.trang_thai,
+        source_url=child_k1.source_url,
+        content=child_k1.content,
+        rerank_score=0.9,
+    )
+    cites_expanded = pipeline._to_citations([candidate], expand_parent=True)
+    cites_raw = pipeline._to_citations([candidate], expand_parent=False)
+    assert "trừ điểm giấy phép lái xe là 02 điểm" in cites_expanded[0].excerpt
+    assert cites_raw[0].excerpt == orig_content
+    # Không làm thay đổi chunk.content gốc trong retriever
+    assert pipeline.retriever._chunks["structure"][child_k1.chunk_id].content == orig_content
+
+
+def test_reranker_supports_cohere_api_and_local_onnx_cross_encoder(monkeypatch):
+    import app.rag.reranker as reranker_mod
+    from app.rag.reranker import RerankerService
+    from app.schemas import RetrievedChunkScore
+
+    candidates = [
+        RetrievedChunkScore(
+            chunk_id="c1",
+            doc_id="d1",
+            so_hieu="168/2024/NĐ-CP",
+            ten_van_ban="NĐ 168",
+            dieu="Điều 1",
+            khoan="Khoản 1",
+            trang_thai="con_hieu_luc",
+            source_url="https://vbpl.vn",
+            content="Phạm vi điều chỉnh chung về giao thông đường bộ.",
+            rrf_score=0.03,
+        ),
+        RetrievedChunkScore(
+            chunk_id="c2",
+            doc_id="d1",
+            so_hieu="168/2024/NĐ-CP",
+            ten_van_ban="NĐ 168",
+            dieu="Điều 7",
+            khoan="Khoản 1",
+            trang_thai="con_hieu_luc",
+            source_url="https://vbpl.vn",
+            content="Vượt đèn đỏ bị phạt tiền từ 4 đến 6 triệu đồng.",
+            rrf_score=0.02,
+        ),
+    ]
+
+    # 1. Cohere v2/rerank API
+    class FakeResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "results": [
+                    {"index": 1, "relevance_score": 0.94},
+                    {"index": 0, "relevance_score": 0.11},
+                ]
+            }
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, headers=None, json=None):
+            assert "cohere.com/v2/rerank" in url
+            assert headers["Authorization"] == "Bearer test-cohere-key"
+            return FakeResp()
+
+    monkeypatch.setattr(reranker_mod.httpx, "AsyncClient", FakeAsyncClient)
+    cohere_svc = RerankerService(
+        Settings(reranker_provider="cohere", cohere_api_key="test-cohere-key")
+    )
+    res_cohere = asyncio.run(cohere_svc.rerank("vượt đèn đỏ", candidates, top_k=2))
+    assert res_cohere[0].chunk_id == "c2"
+    assert res_cohere[0].rerank_score == 0.94
+
+    # 2. Local ONNX Cross-Encoder (logit âm/dương được chuẩn hóa sigmoid về [0, 1])
+    class FakeOnnxCrossEncoder:
+        def rerank(self, query, docs):
+            return [-3.0, 2.5]
+
+    onnx_svc = RerankerService(Settings(reranker_provider="local_onnx"))
+    monkeypatch.setattr(onnx_svc, "_load_onnx_reranker", lambda: FakeOnnxCrossEncoder())
+    res_onnx = asyncio.run(onnx_svc.rerank("vượt đèn đỏ", candidates, top_k=2))
+    assert res_onnx[0].chunk_id == "c2"
+    assert 0.9 < res_onnx[0].rerank_score <= 1.0
+    assert 0.0 <= res_onnx[1].rerank_score < 0.1
+
+
+def test_qdrant_retriever_recreates_collection_on_dim_mismatch_and_syncs(
+    tmp_path: Path, monkeypatch
+):
+    import sys
+    import types
+    from app.rag.embeddings import EmbeddingService
+    from app.rag.retriever import HybridRetriever
+    from app.schemas import ChunkItem
+
+    events: list[tuple] = []
+
+    class FakeVectorsCfg:
+        def __init__(self, size: int):
+            self.size = size
+
+    class FakeInfo:
+        def __init__(self, size: int, points_count: int = 0):
+            self.config = types.SimpleNamespace(
+                params=types.SimpleNamespace(vectors=FakeVectorsCfg(size))
+            )
+            self.points_count = points_count
+
+    class FakeQdrantClient:
+        def __init__(self, url=None, api_key=None, timeout=None):
+            self.exists = True
+            self.size = 384  # mô phỏng khác dim với local_hash (256)
+
+        def collection_exists(self, name):
+            return self.exists
+
+        def get_collection(self, name):
+            return FakeInfo(self.size, points_count=0)
+
+        def delete_collection(self, name):
+            events.append(("delete", name))
+            self.exists = False
+
+        def create_collection(self, collection_name, vectors_config):
+            events.append(("create", collection_name, vectors_config.size))
+            self.exists = True
+            self.size = vectors_config.size
+
+        def create_payload_index(self, collection_name, field_name, field_schema):
+            events.append(("index", field_name))
+
+        def upsert(self, collection_name, points):
+            events.append(("upsert", len(points)))
+
+    import qdrant_client
+
+    monkeypatch.setattr(qdrant_client, "QdrantClient", FakeQdrantClient)
+
+    settings = Settings(
+        sqlite_path=str(tmp_path / "qdrant_test.db"),
+        vector_backend="qdrant",
+        embedding_provider="local_hash",
+        embedding_dim=256,
+        qdrant_collection="test_legal",
+    )
+    embedder = EmbeddingService(settings)
+    retriever = HybridRetriever(settings=settings, embedding_service=embedder)
+
+    assert retriever.backend == "qdrant"
+    assert ("delete", "test_legal") in events
+    assert ("create", "test_legal", embedder.dim) in events
+    indexed_fields = {e[1] for e in events if e[0] == "index"}
+    assert {"strategy", "trang_thai", "linh_vuc", "doc_id"} <= indexed_fields
+
+    chunk = ChunkItem(
+        chunk_id="c_q1",
+        doc_id="d_q1",
+        strategy="structure",
+        so_hieu="168/2024/NĐ-CP",
+        ten_van_ban="NĐ 168",
+        linh_vuc="tai_nguyen_giao_thong",
+        dieu="Điều 7",
+        trang_thai="con_hieu_luc",
+        source_url="https://vbpl.vn",
+        content="Vượt đèn đỏ bị phạt tiền.",
+    )
+    retriever.add_chunks([chunk])
+    assert ("upsert", 1) in events

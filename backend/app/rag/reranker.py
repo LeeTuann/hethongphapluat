@@ -1,4 +1,6 @@
+import asyncio
 import logging
+import math
 
 import httpx
 
@@ -17,19 +19,46 @@ from app.schemas import RetrievedChunkScore
 logger = logging.getLogger(__name__)
 
 
+def _sigmoid(score: float) -> float:
+    clamped = max(-20.0, min(20.0, float(score)))
+    return 1.0 / (1.0 + math.exp(-clamped))
+
+
 class RerankerService:
     """
     Xếp hạng lại ứng viên sau Hybrid Search:
     - jina: Gọi Jina Rerank API (khi có JINA_API_KEY).
+    - cohere: Gọi Cohere Rerank API v2 (khi có COHERE_API_KEY).
+    - local_onnx: Cross-Encoder ONNX chạy local bằng fastembed (0 đồng, không cần GPU rời).
     - lexical: Chấm điểm kết hợp term-coverage, bigram overlap, exact Điều/số hiệu match và RRF prior.
     """
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.provider = settings.reranker_provider
+        self._onnx_reranker = None
         if self.provider == "jina" and not settings.jina_api_key:
             logger.warning("Thiếu JINA_API_KEY cho reranker jina, fallback lexical.")
             self.provider = "lexical"
+        elif self.provider == "cohere" and not settings.cohere_api_key:
+            logger.warning("Thiếu COHERE_API_KEY cho reranker cohere, fallback lexical.")
+            self.provider = "lexical"
+
+    def _load_onnx_reranker(self):
+        if self._onnx_reranker is None:
+            from fastembed.rerank.cross_encoder import TextCrossEncoder
+
+            self._onnx_reranker = TextCrossEncoder(
+                model_name=self.settings.local_reranker_model
+            )
+        return self._onnx_reranker
+
+    def _score_local_onnx(self, query: str, documents: list[str]) -> list[float]:
+        reranker = self._load_onnx_reranker()
+        raw_scores = [float(s) for s in reranker.rerank(query, documents)]
+        if any(s < 0.0 or s > 1.0 for s in raw_scores):
+            return [_sigmoid(s) for s in raw_scores]
+        return raw_scores
 
     def _lexical_score(self, query: str, item: RetrievedChunkScore) -> float:
         q_tokens = tokenize_vietnamese(query, drop_stopwords=True)
@@ -142,6 +171,60 @@ class RerankerService:
                 return reranked
             except Exception as exc:
                 logger.warning("Lỗi gọi Jina Rerank API (%s), fallback lexical.", exc)
+
+        if self.provider == "cohere" and self.settings.cohere_api_key:
+            try:
+                async def _call_cohere() -> dict:
+                    async with httpx.AsyncClient(timeout=12.0) as client:
+                        resp = await client.post(
+                            "https://api.cohere.com/v2/rerank",
+                            headers={
+                                "Authorization": f"Bearer {self.settings.cohere_api_key}",
+                                "Content-Type": "application/json",
+                            },
+                            json={
+                                "model": self.settings.cohere_rerank_model,
+                                "query": query,
+                                "documents": [c.content for c in candidates],
+                                "top_n": min(top_k, len(candidates)),
+                            },
+                        )
+                        resp.raise_for_status()
+                        return resp.json()
+
+                data = await async_call_with_retry(
+                    _call_cohere,
+                    max_retries=self.settings.api_max_retries,
+                    base_delay=self.settings.api_retry_base_delay,
+                    label="cohere.rerank",
+                )
+                reranked = []
+                for r in data.get("results", []):
+                    idx = int(r["index"])
+                    reranked.append(
+                        candidates[idx].model_copy(
+                            update={"rerank_score": round(float(r["relevance_score"]), 4)}
+                        )
+                    )
+                reranked.sort(key=lambda item: (item.rerank_score, item.rrf_score), reverse=True)
+                return reranked[:top_k]
+            except Exception as exc:
+                logger.warning("Lỗi gọi Cohere Rerank API (%s), fallback lexical.", exc)
+
+        if self.provider == "local_onnx":
+            try:
+                scores = await asyncio.to_thread(
+                    self._score_local_onnx, query, [c.content for c in candidates]
+                )
+                if len(scores) == len(candidates):
+                    scored = [
+                        c.model_copy(update={"rerank_score": round(float(s), 4)})
+                        for c, s in zip(candidates, scores)
+                    ]
+                    scored.sort(key=lambda item: (item.rerank_score, item.rrf_score), reverse=True)
+                    return scored[:top_k]
+            except Exception as exc:
+                logger.warning("Lỗi chạy local ONNX reranker (%s), fallback lexical.", exc)
 
         scored = [
             c.model_copy(update={"rerank_score": self._lexical_score(query, c)}) for c in candidates

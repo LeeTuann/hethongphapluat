@@ -165,7 +165,7 @@ Do RTX 3050 Ti có **4GB VRAM**, không nên nạp đồng thời cả `BAAI/bge
 | `GROQ_API_KEY` | *(để trống)* | Key miễn phí [console.groq.com](https://console.groq.com/keys) | *(tùy chọn dự phòng)* |
 | `OPENROUTER_API_KEY` | *(để trống)* | Key `:free` [openrouter.ai](https://openrouter.ai/keys) | *(tùy chọn dự phòng)* |
 | `OLLAMA_MODEL` | `qwen2.5:3b` | Chạy local tại `http://localhost:11434` (nếu cài Ollama) | *(tùy chọn dự phòng)* |
-| `RERANKER_PROVIDER` | `lexical` | `lexical` | `jina` (cần `JINA_API_KEY`) |
+| `RERANKER_PROVIDER` | `lexical` | `lexical` hoặc `local_onnx` (`BAAI/bge-reranker-v2-m3-int8`) | `jina` (`JINA_API_KEY`) hoặc `cohere` (`COHERE_API_KEY`) |
 | `RERANK_CONFIDENCE_THRESHOLD` | `0.22` | Tinh chỉnh theo Golden Dataset | Tinh chỉnh theo Golden Dataset |
 
 > Khi dùng `EMBEDDING_PROVIDER=local_onnx`, hệ thống tải model ONNX đa ngữ (~220 MB) **một lần duy nhất** rồi chạy ngay trên CPU/GPU máy bạn: nạp toàn bộ 453 trang luật tốn **0 lượt gọi API**. Khi dùng `LLM_PROVIDER=gemini` và hết quota (`429`), backend tự động chuyển lần lượt qua các key trong `GEMINI_API_KEYS` → `gemini-2.5-flash-lite` → `Groq` → `OpenRouter` → `Ollama` → `mock`. Khi bật công tắc **CRAG**, nhánh Corrective RAG sử dụng `google_search` grounding từ SDK `google-genai` để tra cứu bổ sung ưu tiên từ `vbpl.vn` và `vanban.chinhphu.vn`.

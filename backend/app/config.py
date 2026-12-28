@@ -50,9 +50,12 @@ class Settings(BaseSettings):
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5:3b"
 
-    reranker_provider: Literal["lexical", "jina"] = "lexical"
+    reranker_provider: Literal["lexical", "jina", "cohere", "local_onnx"] = "lexical"
     jina_api_key: str = ""
     jina_rerank_model: str = "jina-reranker-v2-base-multilingual"
+    cohere_api_key: str = ""
+    cohere_rerank_model: str = "rerank-multilingual-v3.0"
+    local_reranker_model: str = "BAAI/bge-reranker-v2-m3-int8"
 
     api_max_retries: int = 3
     api_retry_base_delay: float = 1.0
@@ -61,6 +64,8 @@ class Settings(BaseSettings):
     top_k_retrieve: int = 20
     top_k_final: int = 5
     rerank_confidence_threshold: float = 0.22
+    enable_parent_child_expansion: bool = True
+    parent_context_max_chars: int = 2400
     enable_crag_default: bool = False
 
     def resolve_sqlite_path(self) -> Path:

@@ -38,6 +38,27 @@ def _make_doc_id(so_hieu: str, filename: str) -> str:
     return hashlib.sha1(seed.encode("utf-8")).hexdigest()[:12]
 
 
+_SUPP_CLAUSE_MARKERS: tuple[str, ...] = (
+    "hình thức xử phạt bổ sung",
+    "biện pháp khắc phục hậu quả",
+    "trừ điểm",
+    "tước quyền sử dụng",
+)
+
+
+def _strip_chunk_header(content: str) -> str:
+    lines = (content or "").splitlines()
+    if lines and lines[0].startswith("[") and lines[0].endswith("]"):
+        return "\n".join(lines[1:]).strip()
+    return (content or "").strip()
+
+
+def _strip_supp_suffix(body: str) -> str:
+    marker = "\n[Quy định bổ sung / trừ điểm liên quan trong cùng Điều]:"
+    idx = body.find(marker)
+    return body[:idx].strip() if idx != -1 else body.strip()
+
+
 def _is_standalone_subquery(sq: str) -> bool:
     return bool(
         extract_legal_compounds(sq)
@@ -224,7 +245,92 @@ class LegalRAGPipeline:
             self.retriever.remove_document(doc_id)
         return deleted
 
-    def _to_citations(self, chunks: list[RetrievedChunkScore]) -> list[Citation]:
+    def _expand_parent_excerpt(self, chunk: RetrievedChunkScore) -> str:
+        """
+        Parent-Child Context Expansion:
+        - Tìm kiếm vẫn chạy trên chunk con (Khoản/Điểm) để đạt độ chính xác cao.
+        - Khi đưa vào LLM & khung xem nguyên văn, tự mở rộng lên toàn Điều (nếu <= parent_context_max_chars)
+          hoặc kèm câu dẫn mở đầu và khoản xử phạt bổ sung / trừ điểm trong cùng Điều.
+        """
+        if (
+            not self.settings.enable_parent_child_expansion
+            or not chunk.dieu
+            or not chunk.khoan
+        ):
+            return chunk.content
+
+        struct_map = getattr(self.retriever, "_chunks", {}).get("structure", {})
+        siblings = sorted(
+            (
+                c
+                for c in struct_map.values()
+                if c.doc_id == chunk.doc_id and c.dieu == chunk.dieu
+            ),
+            key=lambda c: c.chunk_index,
+        )
+        if len(siblings) <= 1:
+            return chunk.content
+
+        max_chars = max(400, self.settings.parent_context_max_chars)
+        first_lines = (siblings[0].content or "").splitlines()
+        if first_lines and first_lines[0].startswith("[") and first_lines[0].endswith("]"):
+            parent_header = first_lines[0].replace(f" - {siblings[0].khoan}", "").strip()
+        else:
+            parent_header = f"[{chunk.so_hieu} | {chunk.dieu}]"
+
+        # Case A: toàn bộ Điều gọn trong ngân sách parent_context_max_chars -> ghép trọn vẹn theo thứ tự
+        full_parts = [
+            _strip_supp_suffix(_strip_chunk_header(s.content))
+            for s in siblings
+            if not s.is_table
+        ]
+        full_parts = [p for p in full_parts if p]
+        full_combined = parent_header + "\n" + "\n".join(full_parts)
+        if full_parts and len(full_combined) <= max_chars:
+            return full_combined
+
+        # Case B: Điều rất dài -> giữ chunk con + câu dẫn mở đầu + khoản xử phạt bổ sung / trừ điểm
+        base = chunk.content.strip()
+        extras_before: list[str] = []
+        extras_after: list[str] = []
+        used_len = len(base)
+
+        for sib in siblings:
+            if sib.chunk_id == chunk.chunk_id or sib.is_table:
+                continue
+            sib_body = _strip_supp_suffix(_strip_chunk_header(sib.content))
+            if not sib_body or sib_body in base:
+                continue
+            if not sib.khoan:
+                if used_len + len(sib_body) + 2 <= max_chars:
+                    extras_before.append(sib_body)
+                    used_len += len(sib_body) + 2
+                continue
+            low = sib_body.lower()
+            if any(marker in low for marker in _SUPP_CLAUSE_MARKERS):
+                if used_len + len(sib_body) + 2 <= max_chars:
+                    extras_after.append(sib_body)
+                    used_len += len(sib_body) + 2
+
+        if not extras_before and not extras_after:
+            return base
+
+        parts: list[str] = []
+        if extras_before:
+            header_line = base.splitlines()[0] if base.startswith("[") else ""
+            body_line = _strip_chunk_header(base)
+            if header_line:
+                parts.append(header_line)
+            parts.extend(extras_before)
+            parts.append(body_line)
+        else:
+            parts.append(base)
+        parts.extend(extras_after)
+        return "\n".join(p for p in parts if p).strip()
+
+    def _to_citations(
+        self, chunks: list[RetrievedChunkScore], expand_parent: bool = False
+    ) -> list[Citation]:
         return [
             Citation(
                 index=idx,
@@ -236,7 +342,7 @@ class LegalRAGPipeline:
                 khoan=c.khoan,
                 trang_thai=c.trang_thai,
                 source_url=c.source_url,
-                excerpt=c.content,
+                excerpt=self._expand_parent_excerpt(c) if expand_parent else c.content,
                 score=c.rerank_score if c.rerank_score > 0 else c.rrf_score,
             )
             for idx, c in enumerate(chunks, start=1)
@@ -342,7 +448,7 @@ class LegalRAGPipeline:
                 request.top_k,
                 request.linh_vuc,
             )
-            citations = self._to_citations(chunks)
+            citations = self._to_citations(chunks, expand_parent=False)
             answer_text, used_provider = await asyncio.to_thread(
                 self.llm.generate_answer_with_meta, request.query, citations, [request.query]
             )
@@ -402,7 +508,7 @@ class LegalRAGPipeline:
 
         # Lọc các đoạn đủ ngưỡng tin cậy (giữ ít nhất top-1 đã qua ngưỡng)
         kept = [c for c in chunks if c.rerank_score >= threshold * 0.78] or chunks[:1]
-        citations = self._to_citations(kept)
+        citations = self._to_citations(kept, expand_parent=True)
         answer_text, used_provider = await asyncio.to_thread(
             self.llm.generate_answer_with_meta, request.query, citations, sub_queries
         )

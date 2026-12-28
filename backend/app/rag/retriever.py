@@ -49,22 +49,56 @@ class HybridRetriever:
         if self.backend == "qdrant":
             try:
                 from qdrant_client import QdrantClient
-                from qdrant_client.models import Distance, VectorParams
 
                 client = QdrantClient(
                     url=settings.qdrant_url,
                     api_key=settings.qdrant_api_key or None,
                     timeout=5.0,
                 )
-                if not client.collection_exists(settings.qdrant_collection):
-                    client.create_collection(
-                        collection_name=settings.qdrant_collection,
-                        vectors_config=VectorParams(size=self.embedder.dim, distance=Distance.COSINE),
-                    )
+                self._ensure_qdrant_collection(client)
                 self.qdrant = client
             except Exception as exc:
                 logger.warning("Không kết nối được Qdrant (%s), fallback vector backend 'memory'.", exc)
                 self.backend = "memory"
+
+    def _ensure_qdrant_collection(self, client) -> None:
+        from qdrant_client.models import Distance, PayloadSchemaType, VectorParams
+
+        name = self.settings.qdrant_collection
+        need_create = not client.collection_exists(name)
+        if not need_create:
+            try:
+                info = client.get_collection(name)
+                vectors_cfg = getattr(
+                    getattr(getattr(info, "config", None), "params", None), "vectors", None
+                )
+                existing_size = getattr(vectors_cfg, "size", None)
+                if isinstance(existing_size, int) and existing_size != self.embedder.dim:
+                    logger.warning(
+                        "Qdrant collection '%s' có dim=%d khác embedding hiện tại (%d). Đang tạo lại collection.",
+                        name,
+                        existing_size,
+                        self.embedder.dim,
+                    )
+                    client.delete_collection(name)
+                    need_create = True
+            except Exception as exc:
+                logger.warning("Không đọc được cấu hình collection Qdrant (%s).", exc)
+
+        if need_create:
+            client.create_collection(
+                collection_name=name,
+                vectors_config=VectorParams(size=self.embedder.dim, distance=Distance.COSINE),
+            )
+            for field in ("strategy", "trang_thai", "linh_vuc", "doc_id"):
+                try:
+                    client.create_payload_index(
+                        collection_name=name,
+                        field_name=field,
+                        field_schema=PayloadSchemaType.KEYWORD,
+                    )
+                except Exception as exc:
+                    logger.debug("Bỏ qua tạo payload index '%s' (%s).", field, exc)
 
     def _rebuild_bm25(self, strategy: str) -> None:
         chunk_map = self._chunks[strategy]
