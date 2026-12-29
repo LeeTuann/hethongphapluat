@@ -43,6 +43,11 @@ class HybridRetriever:
 
         self._chunks: dict[str, dict[str, ChunkItem]] = {"structure": {}, "fixed": {}}
         self._vectors: dict[str, dict[str, np.ndarray]] = {"structure": {}, "fixed": {}}
+        self._vec_ids: dict[str, list[str]] = {"structure": [], "fixed": []}
+        self._vec_matrix: dict[str, Optional[np.ndarray]] = {"structure": None, "fixed": None}
+        self._vec_effective_mask: dict[str, Optional[np.ndarray]] = {"structure": None, "fixed": None}
+        self._vec_domains: dict[str, list[str]] = {"structure": [], "fixed": []}
+        self._article_siblings: dict[tuple[str, str], list[ChunkItem]] = {}
         self._bm25_order: dict[str, list[str]] = {"structure": [], "fixed": []}
         self._bm25_models: dict[str, Optional[BM25Okapi]] = {"structure": None, "fixed": None}
 
@@ -100,6 +105,47 @@ class HybridRetriever:
                 except Exception as exc:
                     logger.debug("Bỏ qua tạo payload index '%s' (%s).", field, exc)
 
+    def _rebuild_vector_matrix(self, strategy: str) -> None:
+        chunk_map = self._chunks[strategy]
+        vec_map = self._vectors[strategy]
+        ids: list[str] = []
+        rows: list[np.ndarray] = []
+        effective_flags: list[bool] = []
+        domains: list[str] = []
+        for cid, chunk in chunk_map.items():
+            vec = vec_map.get(cid)
+            if vec is None:
+                continue
+            ids.append(cid)
+            rows.append(np.asarray(vec, dtype=np.float32))
+            effective_flags.append(chunk.trang_thai == "con_hieu_luc")
+            domains.append(chunk.linh_vuc)
+
+        if not ids:
+            self._vec_ids[strategy] = []
+            self._vec_matrix[strategy] = None
+            self._vec_effective_mask[strategy] = None
+            self._vec_domains[strategy] = []
+            return
+
+        self._vec_ids[strategy] = ids
+        self._vec_matrix[strategy] = np.ascontiguousarray(np.vstack(rows), dtype=np.float32)
+        self._vec_effective_mask[strategy] = np.asarray(effective_flags, dtype=bool)
+        self._vec_domains[strategy] = domains
+
+    def _rebuild_article_siblings(self) -> None:
+        groups: dict[tuple[str, str], list[ChunkItem]] = {}
+        for chunk in self._chunks["structure"].values():
+            if not chunk.dieu:
+                continue
+            groups.setdefault((chunk.doc_id, chunk.dieu), []).append(chunk)
+        for key, items in groups.items():
+            items.sort(key=lambda c: c.chunk_index)
+        self._article_siblings = groups
+
+    def get_article_siblings(self, doc_id: str, dieu: str) -> list[ChunkItem]:
+        return self._article_siblings.get((doc_id, dieu), [])
+
     def _rebuild_bm25(self, strategy: str) -> None:
         chunk_map = self._chunks[strategy]
         if not chunk_map:
@@ -111,16 +157,16 @@ class HybridRetriever:
         self._bm25_order[strategy] = ids
         self._bm25_models[strategy] = BM25Okapi(corpus)
 
-    def _get_or_compute_embeddings(self, chunks: list[ChunkItem]) -> tuple[list[list[float]], set[str]]:
-        """Lấy vector từ SQLite cache nếu đã có; chỉ gọi Embedding API cho các chunk mới."""
+    def _get_or_compute_embeddings(self, chunks: list[ChunkItem]) -> tuple[list[np.ndarray], set[str]]:
+        """Lấy vector từ SQLite cache dạng NumPy zero-copy nếu đã có; chỉ gọi Embedding API cho các chunk mới."""
         if not chunks:
             return [], set()
 
         model_key = self.embedder.model_key
         chunk_ids = [c.chunk_id for c in chunks]
-        cached: dict[str, list[float]] = {}
+        cached: dict[str, np.ndarray] = {}
         if self.store is not None:
-            cached = self.store.get_chunk_embeddings(chunk_ids, model_key)
+            cached = self.store.get_chunk_embeddings_numpy(chunk_ids, model_key)
 
         missing_chunks = [c for c in chunks if c.chunk_id not in cached]
         newly_computed_ids: set[str] = set()
@@ -131,10 +177,11 @@ class HybridRetriever:
             for start in range(0, len(missing_chunks), batch_size):
                 batch_chunks = missing_chunks[start : start + batch_size]
                 new_vecs = self.embedder.embed_texts([c.content for c in batch_chunks])
-                to_save: dict[str, list[float]] = {}
+                to_save: dict[str, np.ndarray] = {}
                 for chunk, vec in zip(batch_chunks, new_vecs):
-                    cached[chunk.chunk_id] = vec
-                    to_save[chunk.chunk_id] = vec
+                    arr = np.asarray(vec, dtype=np.float32)
+                    cached[chunk.chunk_id] = arr
+                    to_save[chunk.chunk_id] = arr
                     newly_computed_ids.add(chunk.chunk_id)
                 if self.store is not None and to_save:
                     self.store.save_chunk_embeddings(to_save, model_key, self.embedder.dim)
@@ -155,6 +202,9 @@ class HybridRetriever:
         self._vectors = {"structure": {}, "fixed": {}}
 
         if not chunks:
+            self._rebuild_vector_matrix("structure")
+            self._rebuild_vector_matrix("fixed")
+            self._rebuild_article_siblings()
             self._rebuild_bm25("structure")
             self._rebuild_bm25("fixed")
             return
@@ -172,8 +222,7 @@ class HybridRetriever:
                 need_full_qdrant_sync = True
 
         qdrant_points = []
-        for chunk, vec in zip(chunks, vectors):
-            arr = np.asarray(vec, dtype=np.float32)
+        for chunk, arr in zip(chunks, vectors):
             self._chunks[chunk.strategy][chunk.chunk_id] = chunk
             self._vectors[chunk.strategy][chunk.chunk_id] = arr
 
@@ -204,6 +253,9 @@ class HybridRetriever:
             except Exception as exc:
                 logger.warning("Lỗi đồng bộ Qdrant (%s), sử dụng memory index.", exc)
 
+        self._rebuild_vector_matrix("structure")
+        self._rebuild_vector_matrix("fixed")
+        self._rebuild_article_siblings()
         self._rebuild_bm25("structure")
         self._rebuild_bm25("fixed")
 
@@ -214,8 +266,7 @@ class HybridRetriever:
         touched_strategies: set[str] = set()
         qdrant_points = []
 
-        for chunk, vec in zip(chunks, vectors):
-            arr = np.asarray(vec, dtype=np.float32)
+        for chunk, arr in zip(chunks, vectors):
             self._chunks[chunk.strategy][chunk.chunk_id] = chunk
             self._vectors[chunk.strategy][chunk.chunk_id] = arr
             touched_strategies.add(chunk.strategy)
@@ -244,7 +295,10 @@ class HybridRetriever:
                 logger.warning("Lỗi upsert Qdrant (%s).", exc)
 
         for st in touched_strategies:
+            self._rebuild_vector_matrix(st)
             self._rebuild_bm25(st)
+        if "structure" in touched_strategies:
+            self._rebuild_article_siblings()
 
     def remove_document(self, doc_id: str) -> None:
         for strategy in ("structure", "fixed"):
@@ -252,7 +306,9 @@ class HybridRetriever:
             for cid in to_del:
                 self._chunks[strategy].pop(cid, None)
                 self._vectors[strategy].pop(cid, None)
+            self._rebuild_vector_matrix(strategy)
             self._rebuild_bm25(strategy)
+        self._rebuild_article_siblings()
 
         if self.backend == "qdrant" and self.qdrant is not None:
             try:
@@ -269,9 +325,16 @@ class HybridRetriever:
 
     def update_document_status(self, doc_id: str, trang_thai: str) -> None:
         for strategy in ("structure", "fixed"):
-            for chunk in self._chunks[strategy].values():
+            chunk_map = self._chunks[strategy]
+            for chunk in chunk_map.values():
                 if chunk.doc_id == doc_id:
                     chunk.trang_thai = trang_thai  # type: ignore[assignment]
+            ids = self._vec_ids[strategy]
+            if ids:
+                self._vec_effective_mask[strategy] = np.asarray(
+                    [chunk_map[cid].trang_thai == "con_hieu_luc" for cid in ids],
+                    dtype=bool,
+                )
 
         if self.backend == "qdrant" and self.qdrant is not None:
             try:
@@ -321,20 +384,40 @@ class HybridRetriever:
             except Exception as exc:
                 logger.warning("Lỗi query Qdrant (%s), fallback memory cosine.", exc)
 
-        scored: list[tuple[str, float]] = []
-        vec_map = self._vectors[strategy]
-        for cid, chunk in chunk_map.items():
-            if only_effective and chunk.trang_thai != "con_hieu_luc":
-                continue
-            if domain_filter and chunk.linh_vuc != domain_filter:
-                continue
-            d_vec = vec_map.get(cid)
-            if d_vec is None:
-                continue
-            sim = float(np.dot(q_vec, d_vec))
-            scored.append((cid, sim))
-        scored.sort(key=lambda item: item[1], reverse=True)
-        return scored[:top_k]
+        M = self._vec_matrix[strategy]
+        ids = self._vec_ids[strategy]
+        if M is None or len(ids) == 0 or M.shape[1] != q_vec.shape[0]:
+            return []
+
+        sims = M @ np.asarray(q_vec, dtype=np.float32)
+        mask = np.ones(len(ids), dtype=bool)
+        if only_effective and self._vec_effective_mask[strategy] is not None:
+            mask &= self._vec_effective_mask[strategy]
+        if domain_filter:
+            mask &= np.fromiter(
+                (d == domain_filter for d in self._vec_domains[strategy]),
+                dtype=bool,
+                count=len(ids),
+            )
+        if not np.any(mask):
+            return []
+
+        masked = np.where(mask, sims, -np.inf)
+        valid_count = int(np.count_nonzero(mask))
+        k = min(top_k, valid_count)
+        if k <= 0:
+            return []
+        if k < len(masked):
+            top_idx = np.argpartition(masked, -k)[-k:]
+            top_idx = top_idx[np.argsort(masked[top_idx])[::-1]]
+        else:
+            top_idx = np.argsort(masked)[::-1][:k]
+
+        return [
+            (ids[int(i)], float(masked[int(i)]))
+            for i in top_idx
+            if np.isfinite(masked[int(i)])
+        ]
 
     def _bm25_search(
         self,

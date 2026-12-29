@@ -225,6 +225,10 @@ class LegalRAGPipeline:
 
         docs: list[DocumentInfo] = []
         for fname, meta in samples:
+            existing = self.store.find_document_by_so_hieu(meta.so_hieu)
+            if existing is not None:
+                docs.append(existing)
+                continue
             fpath: Path = raw_dir / fname
             if fpath.exists():
                 docs.append(self.ingest_document(fname, fpath.read_bytes(), meta))
@@ -259,15 +263,18 @@ class LegalRAGPipeline:
         ):
             return chunk.content
 
-        struct_map = getattr(self.retriever, "_chunks", {}).get("structure", {})
-        siblings = sorted(
-            (
-                c
-                for c in struct_map.values()
-                if c.doc_id == chunk.doc_id and c.dieu == chunk.dieu
-            ),
-            key=lambda c: c.chunk_index,
-        )
+        if hasattr(self.retriever, "get_article_siblings"):
+            siblings = self.retriever.get_article_siblings(chunk.doc_id, chunk.dieu)
+        else:
+            struct_map = getattr(self.retriever, "_chunks", {}).get("structure", {})
+            siblings = sorted(
+                (
+                    c
+                    for c in struct_map.values()
+                    if c.doc_id == chunk.doc_id and c.dieu == chunk.dieu
+                ),
+                key=lambda c: c.chunk_index,
+            )
         if len(siblings) <= 1:
             return chunk.content
 
@@ -442,6 +449,12 @@ class LegalRAGPipeline:
 
     async def answer(self, request: ChatRequest, log: bool = True) -> ChatResponse:
         start = time.perf_counter()
+        top_k = request.top_k if request.top_k is not None else self.settings.top_k_final
+        enable_crag = (
+            request.enable_crag
+            if request.enable_crag is not None
+            else self.settings.enable_crag_default
+        )
 
         if request.mode == "naive":
             # Baseline Naive RAG: fixed-size chunking + Vector Search thuần, không tách ý, không reranker
@@ -451,7 +464,7 @@ class LegalRAGPipeline:
                 "fixed",
                 "vector",
                 request.only_effective,
-                request.top_k,
+                top_k,
                 request.linh_vuc,
             )
             citations = self._to_citations(chunks, expand_parent=False)
@@ -472,13 +485,20 @@ class LegalRAGPipeline:
                 llm_provider=used_provider,
             )
             if log:
-                self.store.log_chat(
-                    request.query, "naive", False, False, [request.query], answer_text, latency_ms
+                await asyncio.to_thread(
+                    self.store.log_chat,
+                    request.query,
+                    "naive",
+                    False,
+                    False,
+                    [request.query],
+                    answer_text,
+                    latency_ms,
                 )
             return resp
 
         is_scenario, sub_queries, chunks = await self._retrieve_and_rerank_hybrid(
-            request.query, request.only_effective, request.top_k, request.linh_vuc
+            request.query, request.only_effective, top_k, request.linh_vuc
         )
         best_score = max((c.rerank_score for c in chunks), default=0.0)
         threshold = self.settings.rerank_confidence_threshold
@@ -487,7 +507,7 @@ class LegalRAGPipeline:
         if not chunks or best_score < threshold:
             used_crag = False
             answer_text = REFUSAL_MESSAGE
-            if request.enable_crag:
+            if enable_crag:
                 used_crag, crag_text = await asyncio.to_thread(
                     self.llm.generate_crag_answer, request.query
                 )
@@ -507,8 +527,15 @@ class LegalRAGPipeline:
                 llm_provider=self.llm.provider,
             )
             if log:
-                self.store.log_chat(
-                    request.query, "hybrid", not used_crag, used_crag, sub_queries, answer_text, latency_ms
+                await asyncio.to_thread(
+                    self.store.log_chat,
+                    request.query,
+                    "hybrid",
+                    not used_crag,
+                    used_crag,
+                    sub_queries,
+                    answer_text,
+                    latency_ms,
                 )
             return resp
 
@@ -522,7 +549,7 @@ class LegalRAGPipeline:
         # Đồng bộ trạng thái từ chối nếu chính LLM kết luận toàn bộ căn cứ không liên quan câu hỏi
         ungrounded, cleaned_text = is_ungrounded_llm_answer(answer_text)
         if ungrounded:
-            if request.enable_crag:
+            if enable_crag:
                 used_crag, crag_text = await asyncio.to_thread(
                     self.llm.generate_crag_answer, request.query
                 )
@@ -541,8 +568,15 @@ class LegalRAGPipeline:
                         llm_provider=used_provider,
                     )
                     if log:
-                        self.store.log_chat(
-                            request.query, "hybrid", False, True, sub_queries, crag_text, latency_ms
+                        await asyncio.to_thread(
+                            self.store.log_chat,
+                            request.query,
+                            "hybrid",
+                            False,
+                            True,
+                            sub_queries,
+                            crag_text,
+                            latency_ms,
                         )
                     return resp
 
@@ -561,8 +595,15 @@ class LegalRAGPipeline:
                 llm_provider=used_provider,
             )
             if log:
-                self.store.log_chat(
-                    request.query, "hybrid", True, False, sub_queries, refusal_text, latency_ms
+                await asyncio.to_thread(
+                    self.store.log_chat,
+                    request.query,
+                    "hybrid",
+                    True,
+                    False,
+                    sub_queries,
+                    refusal_text,
+                    latency_ms,
                 )
             return resp
 
@@ -581,8 +622,15 @@ class LegalRAGPipeline:
             llm_provider=used_provider,
         )
         if log:
-            self.store.log_chat(
-                request.query, "hybrid", False, False, sub_queries, answer_text, latency_ms
+            await asyncio.to_thread(
+                self.store.log_chat,
+                request.query,
+                "hybrid",
+                False,
+                False,
+                sub_queries,
+                answer_text,
+                latency_ms,
             )
         return resp
 

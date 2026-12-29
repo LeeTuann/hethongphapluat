@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { sendChat } from '../api';
 import { ChatResponse, Citation, LegalDomainInfo } from '../types';
+import { MarkdownText } from './MarkdownText';
 
 const SAMPLE_PROMPTS = [
   {
@@ -136,7 +137,13 @@ export function ChatView({ domains, hasDocuments, onGoToDocuments }: ChatViewPro
             rows={4}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Ví dụ: Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và đo nồng độ cồn ra 0,3 mg/lít khí thở thì bị xử lý thế nào?"
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                void handleSubmit();
+              }
+            }}
+            placeholder="Ví dụ: Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và đo nồng độ cồn ra 0,3 mg/lít khí thở thì bị xử lý thế nào? (Ctrl + Enter để gửi)"
             className="w-full rounded-xl border border-slate-300 p-3 text-sm leading-relaxed focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
           />
 
@@ -253,9 +260,13 @@ export function ChatView({ domains, hasDocuments, onGoToDocuments }: ChatViewPro
               </div>
             )}
 
-            <div className="whitespace-pre-line text-sm leading-relaxed text-slate-800">
-              {response.answer}
-            </div>
+            <MarkdownText
+              text={response.answer}
+              onCitationClick={(idx) => {
+                const found = response.citations.find((c) => c.index === idx);
+                if (found) setSelectedCitation(found);
+              }}
+            />
 
             {response.citations.length > 0 && (
               <div>

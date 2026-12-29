@@ -31,9 +31,12 @@ class MetadataStore:
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
-        conn = sqlite3.connect(str(self.db_path))
+        conn = sqlite3.connect(str(self.db_path), timeout=5.0)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute("PRAGMA journal_mode = WAL;")
+        conn.execute("PRAGMA synchronous = NORMAL;")
+        conn.execute("PRAGMA busy_timeout = 5000;")
         try:
             yield conn
             conn.commit()
@@ -175,10 +178,12 @@ class MetadataStore:
                     (target_id, legacy_key),
                 )
 
-    def get_chunk_embeddings(self, chunk_ids: list[str], model_key: str) -> dict[str, list[float]]:
+    def get_chunk_embeddings_numpy(
+        self, chunk_ids: list[str], model_key: str
+    ) -> dict[str, np.ndarray]:
         if not chunk_ids:
             return {}
-        result: dict[str, list[float]] = {}
+        result: dict[str, np.ndarray] = {}
         batch_size = 500
         with self._connect() as conn:
             for start in range(0, len(chunk_ids), batch_size):
@@ -190,13 +195,19 @@ class MetadataStore:
                     [model_key, *batch],
                 ).fetchall()
                 for r in rows:
-                    arr = np.frombuffer(r["vector_blob"], dtype=np.float32)
+                    arr = np.frombuffer(r["vector_blob"], dtype=np.float32).copy()
                     if arr.size == int(r["dim"]):
-                        result[str(r["chunk_id"])] = arr.tolist()
+                        result[str(r["chunk_id"])] = arr
         return result
 
+    def get_chunk_embeddings(self, chunk_ids: list[str], model_key: str) -> dict[str, list[float]]:
+        return {
+            cid: arr.tolist()
+            for cid, arr in self.get_chunk_embeddings_numpy(chunk_ids, model_key).items()
+        }
+
     def save_chunk_embeddings(
-        self, vectors: dict[str, list[float]], model_key: str, dim: int
+        self, vectors: dict[str, list[float] | np.ndarray], model_key: str, dim: int
     ) -> None:
         if not vectors:
             return

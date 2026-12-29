@@ -73,6 +73,8 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
   const [inspectDoc, setInspectDoc] = useState<DocumentInfo | null>(null);
   const [inspectStrategy, setInspectStrategy] = useState<'structure' | 'fixed'>('structure');
   const [chunks, setChunks] = useState<ChunkItem[]>([]);
+  const [inspectLoading, setInspectLoading] = useState(false);
+  const [chunkLimit, setChunkLimit] = useState(50);
 
   const domainNameById = new Map(domains.map((d) => [d.domain_id, d.name]));
 
@@ -236,7 +238,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
       setSoHieu('');
       setTenVanBan('');
       setMessage(
-        `Đã nạp "${doc.so_hieu}" (${doc.structure_chunk_count} structure chunks / ${doc.fixed_chunk_count} fixed chunks).`
+        `Đã nạp “${doc.so_hieu}” (${doc.structure_chunk_count} structure chunks / ${doc.fixed_chunk_count} fixed chunks).`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lỗi tải văn bản lên.');
@@ -249,7 +251,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
     const next: TrangThaiHieuLuc =
       doc.trang_thai === 'con_hieu_luc' ? 'het_hieu_luc' : 'con_hieu_luc';
     try {
-      await updateDocumentStatus(doc.doc_id, next);
+      await updateDocumentStatus(doc.doc_id, next, doc.van_ban_thay_the);
       await onRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lỗi cập nhật trạng thái.');
@@ -257,6 +259,9 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
   }
 
   async function handleDelete(doc: DocumentInfo) {
+    if (!window.confirm(`Xác nhận xóa văn bản “${doc.so_hieu}” khỏi kho dữ liệu?`)) {
+      return;
+    }
     try {
       await deleteDocument(doc.doc_id);
       if (inspectDoc?.doc_id === doc.doc_id) {
@@ -273,8 +278,18 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
   async function openInspect(doc: DocumentInfo, strategy: 'structure' | 'fixed') {
     setInspectDoc(doc);
     setInspectStrategy(strategy);
-    const list = await fetchDocumentChunks(doc.doc_id, strategy);
-    setChunks(list);
+    setInspectLoading(true);
+    setChunkLimit(50);
+    setError('');
+    try {
+      const list = await fetchDocumentChunks(doc.doc_id, strategy);
+      setChunks(list);
+    } catch (err) {
+      setChunks([]);
+      setError(err instanceof Error ? err.message : 'Lỗi tải danh sách chunks.');
+    } finally {
+      setInspectLoading(false);
+    }
   }
 
   return (
@@ -772,10 +787,16 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
                       className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
                         doc.trang_thai === 'con_hieu_luc'
                           ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                          : 'bg-rose-100 text-rose-800 hover:bg-rose-200'
+                          : doc.trang_thai === 'sua_doi'
+                            ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                            : 'bg-rose-100 text-rose-800 hover:bg-rose-200'
                       }`}
                     >
-                      {doc.trang_thai === 'con_hieu_luc' ? 'Còn hiệu lực' : 'Hết hiệu lực'}
+                      {doc.trang_thai === 'con_hieu_luc'
+                        ? 'Còn hiệu lực'
+                        : doc.trang_thai === 'sua_doi'
+                          ? 'Đã sửa đổi'
+                          : 'Hết hiệu lực'}
                     </button>
                   </td>
                   <td className="px-4 py-3 text-right">
@@ -804,7 +825,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
                   <td colSpan={6} className="px-4 py-8 text-center text-sm text-slate-400">
                     {activeDomainFilter
                       ? 'Chưa có văn bản nào thuộc nhóm luật này. Bấm “Tải và Nạp ngay” trong kho Công báo ở trên!'
-                      : 'Chưa có văn bản nào. Nhấn "Nạp mẫu nhanh" hoặc chọn văn bản trong kho Công báo.'}
+                      : 'Chưa có văn bản nào. Nhấn “Nạp mẫu nhanh” hoặc chọn văn bản trong kho Công báo.'}
                   </td>
                 </tr>
               )}
@@ -821,7 +842,11 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
               <h3 className="text-sm font-semibold text-slate-900">
                 Xem trước Chunks: {inspectDoc.so_hieu}
               </h3>
-              <p className="text-xs text-slate-500">Đang hiển thị {chunks.length} đoạn</p>
+              <p className="text-xs text-slate-500">
+                {inspectLoading
+                  ? 'Đang tải danh sách đoạn...'
+                  : `Đang hiển thị ${Math.min(chunkLimit, chunks.length)} / ${chunks.length} đoạn`}
+              </p>
             </div>
             <div className="flex gap-2">
               <button
@@ -849,32 +874,53 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
             </div>
           </div>
           <div className="mt-4 max-h-96 space-y-3 overflow-y-auto pr-1">
-            {chunks.map((c) => (
-              <div
-                key={c.chunk_id}
-                className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
-              >
-                <div className="mb-1 flex flex-wrap items-center gap-2 text-slate-600">
-                  <span className="font-mono font-semibold">#{c.chunk_index}</span>
-                  {c.dieu && (
-                    <span className="rounded bg-blue-100 px-1.5 py-0.5 text-blue-800">{c.dieu}</span>
-                  )}
-                  {c.khoan && (
-                    <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-indigo-800">
-                      {c.khoan}
-                    </span>
-                  )}
-                  {c.is_table && (
-                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">
-                      Bảng biểu
-                    </span>
-                  )}
-                </div>
-                <pre className="whitespace-pre-wrap font-sans leading-relaxed text-slate-800">
-                  {c.content}
-                </pre>
+            {inspectLoading ? (
+              <div className="flex items-center justify-center gap-2 py-8 text-xs text-slate-500">
+                <Loader2 className="h-4 w-4 animate-spin" /> Đang tải dữ liệu chunks...
               </div>
-            ))}
+            ) : (
+              <>
+                {chunks.slice(0, chunkLimit).map((c) => (
+                  <div
+                    key={c.chunk_id}
+                    className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
+                  >
+                    <div className="mb-1 flex flex-wrap items-center gap-2 text-slate-600">
+                      <span className="font-mono font-semibold">#{c.chunk_index}</span>
+                      {c.dieu && (
+                        <span className="rounded bg-blue-100 px-1.5 py-0.5 text-blue-800">
+                          {c.dieu}
+                        </span>
+                      )}
+                      {c.khoan && (
+                        <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-indigo-800">
+                          {c.khoan}
+                        </span>
+                      )}
+                      {c.is_table && (
+                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">
+                          Bảng biểu
+                        </span>
+                      )}
+                    </div>
+                    <pre className="whitespace-pre-wrap font-sans leading-relaxed text-slate-800">
+                      {c.content}
+                    </pre>
+                  </div>
+                ))}
+                {chunks.length > chunkLimit && (
+                  <div className="flex justify-center pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setChunkLimit((prev) => prev + 50)}
+                      className="rounded-lg border border-slate-300 bg-white px-4 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Xem thêm 50 đoạn (còn {chunks.length - chunkLimit} đoạn)
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
       )}

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowLeftRight, Loader2 } from 'lucide-react';
 import { runCompare } from '../api';
 import { ChatResponse, CompareResponse, LegalDomainInfo } from '../types';
+import { MarkdownText } from './MarkdownText';
 
 function ResultColumn({ title, subtitle, data, accent }: {
   title: string;
@@ -40,9 +41,7 @@ function ResultColumn({ title, subtitle, data, accent }: {
           </div>
         )}
 
-        <div className="whitespace-pre-line text-sm leading-relaxed text-slate-800">
-          {data.answer}
-        </div>
+        <MarkdownText text={data.answer} />
 
         <div className="overflow-x-auto rounded-xl border border-slate-200">
           <table className="min-w-full divide-y divide-slate-200 text-xs">
@@ -156,6 +155,12 @@ export function CompareView({ domains }: { domains: LegalDomainInfo[] }) {
           rows={3}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+              e.preventDefault();
+              void handleCompare();
+            }
+          }}
           className="mt-3 w-full rounded-xl border border-slate-300 p-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
         />
 

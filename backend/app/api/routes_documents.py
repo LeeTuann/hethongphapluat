@@ -1,3 +1,4 @@
+import asyncio
 import secrets
 import sqlite3
 
@@ -85,7 +86,13 @@ def list_documents(
     dependencies=[Depends(verify_admin_key)],
 )
 def seed_sample_documents(request: Request) -> list[DocumentInfo]:
-    return request.app.state.pipeline.seed_sample_documents()
+    try:
+        return request.app.state.pipeline.seed_sample_documents()
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Văn bản mẫu trùng số hiệu với văn bản đã tồn tại trong kho dữ liệu.",
+        ) from exc
 
 
 @router.post(
@@ -155,17 +162,20 @@ async def upload_document(
 
     max_mb = max(1, request.app.state.pipeline.settings.max_upload_mb)
     max_bytes = max_mb * 1024 * 1024
-    raw_bytes = await file.read()
+    buf = bytearray()
+    while chunk := await file.read(65536):
+        buf.extend(chunk)
+        if len(buf) > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Dung lượng file vượt quá giới hạn cho phép ({max_mb} MB).",
+            )
+    raw_bytes = bytes(buf)
 
     if len(raw_bytes) == 0:
         raise HTTPException(
             status_code=400,
             detail="[E-legal-rag-003] File tải lên đang rỗng, không thể trích xuất văn bản.",
-        )
-    if len(raw_bytes) > max_bytes:
-        raise HTTPException(
-            status_code=413,
-            detail=f"Dung lượng file vượt quá giới hạn cho phép ({max_mb} MB).",
         )
 
     meta = DocumentCreateMeta(
@@ -180,7 +190,9 @@ async def upload_document(
         source_url=source_url.strip() or "https://vbpl.vn",
     )
     try:
-        return request.app.state.pipeline.ingest_document(file.filename, raw_bytes, meta)
+        return await asyncio.to_thread(
+            request.app.state.pipeline.ingest_document, file.filename, raw_bytes, meta
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except sqlite3.IntegrityError as exc:

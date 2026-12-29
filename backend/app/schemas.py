@@ -121,8 +121,8 @@ class ChatRequest(BaseModel):
     mode: SearchMode = "hybrid"
     linh_vuc: str = ""
     only_effective: bool = True
-    enable_crag: bool = False
-    top_k: int = Field(default=5, ge=1, le=12)
+    enable_crag: bool | None = None
+    top_k: int | None = Field(default=None, ge=1, le=12)
 
 
 class ChatResponse(BaseModel):

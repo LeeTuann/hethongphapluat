@@ -238,72 +238,69 @@ def test_batch_embedding_for_subqueries(tmp_path: Path):
     assert calls[0] == len(resp.sub_queries)
 
 
-def test_admin_auth_and_upload_edge_cases(tmp_path: Path):
+def test_admin_auth_and_upload_edge_cases(tmp_path: Path, monkeypatch):
+    import app.main as main_mod
+
+    isolated_settings = Settings(
+        sqlite_path=str(tmp_path / "auth_test.db"),
+        vector_backend="memory",
+        embedding_provider="local_hash",
+        reranker_provider="lexical",
+        llm_provider="mock",
+        admin_api_key="secret-admin-key",
+        max_upload_mb=1,
+    )
+    monkeypatch.setattr(main_mod, "settings", isolated_settings)
     app = create_app()
     with TestClient(app) as client:
-        pipeline = app.state.pipeline
-        orig_key = pipeline.settings.admin_api_key
-        orig_max = pipeline.settings.max_upload_mb
-        orig_db = pipeline.store.db_path
-        try:
-            pipeline.settings.admin_api_key = "secret-admin-key"
-            pipeline.settings.max_upload_mb = 1
-            pipeline.store.db_path = tmp_path / "auth_test.db"
-            pipeline.store._init_schema()
-            pipeline.reload_index()
+        # 401 khi thiếu hoặc sai X-Admin-Key
+        r_no_key = client.post("/api/documents/seed-sample")
+        assert r_no_key.status_code == 401
 
-            # 401 khi thiếu hoặc sai X-Admin-Key
-            r_no_key = client.post("/api/documents/seed-sample")
-            assert r_no_key.status_code == 401
+        r_bad_key = client.post(
+            "/api/documents/seed-sample",
+            headers={"X-Admin-Key": "wrong-key"},
+        )
+        assert r_bad_key.status_code == 401
 
-            r_bad_key = client.post(
-                "/api/documents/seed-sample",
-                headers={"X-Admin-Key": "wrong-key"},
-            )
-            assert r_bad_key.status_code == 401
+        headers = {"X-Admin-Key": "secret-admin-key"}
+        r_ok = client.post("/api/documents/seed-sample", headers=headers)
+        assert r_ok.status_code == 200
 
-            headers = {"X-Admin-Key": "secret-admin-key"}
-            r_ok = client.post("/api/documents/seed-sample", headers=headers)
-            assert r_ok.status_code == 200
+        # 400 E-legal-rag-003 khi file rỗng
+        r_empty = client.post(
+            "/api/documents/upload",
+            headers=headers,
+            data={"so_hieu": "99/2025/NĐ-CP", "ten_van_ban": "Văn bản rỗng"},
+            files={"file": ("empty.txt", b"", "text/plain")},
+        )
+        assert r_empty.status_code == 400
+        assert "E-legal-rag-003" in r_empty.json()["detail"]
 
-            # 400 E-legal-rag-003 khi file rỗng
-            r_empty = client.post(
-                "/api/documents/upload",
-                headers=headers,
-                data={"so_hieu": "99/2025/NĐ-CP", "ten_van_ban": "Văn bản rỗng"},
-                files={"file": ("empty.txt", b"", "text/plain")},
-            )
-            assert r_empty.status_code == 400
-            assert "E-legal-rag-003" in r_empty.json()["detail"]
+        # 413 khi file vượt quá max_upload_mb (1 MB)
+        big_bytes = b"a" * (1024 * 1024 + 10)
+        r_big = client.post(
+            "/api/documents/upload",
+            headers=headers,
+            data={"so_hieu": "98/2025/NĐ-CP", "ten_van_ban": "Văn bản lớn"},
+            files={"file": ("big.txt", big_bytes, "text/plain")},
+        )
+        assert r_big.status_code == 413
 
-            # 413 khi file vượt quá max_upload_mb (1 MB)
-            big_bytes = b"a" * (1024 * 1024 + 10)
-            r_big = client.post(
-                "/api/documents/upload",
-                headers=headers,
-                data={"so_hieu": "98/2025/NĐ-CP", "ten_van_ban": "Văn bản lớn"},
-                files={"file": ("big.txt", big_bytes, "text/plain")},
-            )
-            assert r_big.status_code == 413
-
-            # 409 khi upload tên file khác nhưng trùng so_hieu (UNIQUE)
-            r_dup = client.post(
-                "/api/documents/upload",
-                headers=headers,
-                data={"so_hieu": "168/2024/NĐ-CP", "ten_van_ban": "Bản trùng số hiệu"},
-                files={
-                    "file": (
-                        "other_name.txt",
-                        "Điều 1. Nội dung thử nghiệm dài hơn một chút để hợp lệ.".encode("utf-8"),
-                        "text/plain",
-                    )
-                },
-            )
-            assert r_dup.status_code == 409
-        finally:
-            pipeline.settings.admin_api_key = orig_key
-            pipeline.settings.max_upload_mb = orig_max
-            pipeline.store.db_path = orig_db
+        # 409 khi upload tên file khác nhưng trùng so_hieu (UNIQUE)
+        r_dup = client.post(
+            "/api/documents/upload",
+            headers=headers,
+            data={"so_hieu": "168/2024/NĐ-CP", "ten_van_ban": "Bản trùng số hiệu"},
+            files={
+                "file": (
+                    "other_name.txt",
+                    "Điều 1. Nội dung thử nghiệm dài hơn một chút để hợp lệ.".encode("utf-8"),
+                    "text/plain",
+                )
+            },
+        )
+        assert r_dup.status_code == 409
 
 
 def test_chunker_muc_and_supplementary_penalty_attachment():
@@ -429,54 +426,45 @@ def test_url_importer_parses_official_html_with_table_and_metadata(tmp_path: Pat
             assert method == "GET"
             return FakeStreamResponse()
 
+    import app.main as main_mod
+
+    isolated_settings = Settings(
+        sqlite_path=str(tmp_path / "url_import.db"),
+        vector_backend="memory",
+        embedding_provider="local_hash",
+        reranker_provider="lexical",
+        llm_provider="mock",
+    )
+    monkeypatch.setattr(main_mod, "settings", isolated_settings)
     monkeypatch.setattr(url_importer, "_create_http_client", lambda: FakeClient())
 
     app = create_app()
     with TestClient(app) as client:
-        pipeline = app.state.pipeline
-        orig_db = pipeline.store.db_path
-        orig_embed = pipeline.embedder
-        try:
-            from app.rag.embeddings import EmbeddingService
+        # Domain không nằm trong allowlist bị từ chối HTTP 400
+        r_bad = client.post(
+            "/api/documents/import-url",
+            json={"url": "https://thuvienphapluat.vn/van-ban/abc.aspx"},
+        )
+        assert r_bad.status_code == 400
+        assert "BR-legal-rag-007" in r_bad.json()["detail"]
 
-            pipeline.store.db_path = tmp_path / "url_import.db"
-            pipeline.store._init_schema()
-            pipeline.embedder = EmbeddingService(
-                Settings(vector_backend="memory", embedding_provider="local_hash")
-            )
-            pipeline.retriever.embedder = pipeline.embedder
-            pipeline.reload_index()
+        # HTML chính thống tự bóc so_hieu, ten_van_ban, ngày ban hành/hiệu lực & bảng Markdown
+        r_ok = client.post(
+            "/api/documents/import-url",
+            json={
+                "url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=999999",
+                "replace_existing": True,
+            },
+        )
+        assert r_ok.status_code == 200
+        doc = r_ok.json()
+        assert doc["so_hieu"] == "99/2025/NĐ-CP"
+        assert doc["ngay_ban_hanh"] == "2025-02-01"
+        assert doc["ngay_hieu_luc"] == "2025-03-15"
+        assert doc["structure_chunk_count"] >= 2
 
-            # Domain không nằm trong allowlist bị từ chối HTTP 400
-            r_bad = client.post(
-                "/api/documents/import-url",
-                json={"url": "https://thuvienphapluat.vn/van-ban/abc.aspx"},
-            )
-            assert r_bad.status_code == 400
-            assert "BR-legal-rag-007" in r_bad.json()["detail"]
-
-            # HTML chính thống tự bóc so_hieu, ten_van_ban, ngày ban hành/hiệu lực & bảng Markdown
-            r_ok = client.post(
-                "/api/documents/import-url",
-                json={
-                    "url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=999999",
-                    "replace_existing": True,
-                },
-            )
-            assert r_ok.status_code == 200
-            doc = r_ok.json()
-            assert doc["so_hieu"] == "99/2025/NĐ-CP"
-            assert doc["ngay_ban_hanh"] == "2025-02-01"
-            assert doc["ngay_hieu_luc"] == "2025-03-15"
-            assert doc["structure_chunk_count"] >= 2
-
-            chunks = client.get(f"/api/documents/{doc['doc_id']}/chunks?strategy=structure").json()
-            assert any(c["is_table"] and "| Hành vi vi phạm | Mức phạt tiền |" in c["content"] for c in chunks)
-        finally:
-            pipeline.store.db_path = orig_db
-            pipeline.embedder = orig_embed
-            pipeline.retriever.embedder = orig_embed
-            pipeline.reload_index()
+        chunks = client.get(f"/api/documents/{doc['doc_id']}/chunks?strategy=structure").json()
+        assert any(c["is_table"] and "| Hành vi vi phạm | Mức phạt tiền |" in c["content"] for c in chunks)
 
 
 def test_official_corpus_files_exist_and_chunk_cleanly():
@@ -734,9 +722,18 @@ def test_query_analyzer_skips_llm_when_decompose_disabled():
     assert len(sub_queries) >= 2
 
 
-def test_six_legal_domains_api_and_catalog():
+def test_six_legal_domains_api_and_catalog(tmp_path: Path, monkeypatch):
+    import app.main as main_mod
     from app.rag.url_importer import validate_official_legal_url
 
+    isolated_settings = Settings(
+        sqlite_path=str(tmp_path / "catalog_test.db"),
+        vector_backend="memory",
+        embedding_provider="local_hash",
+        reranker_provider="lexical",
+        llm_provider="mock",
+    )
+    monkeypatch.setattr(main_mod, "settings", isolated_settings)
     app = create_app()
     with TestClient(app) as client:
         doms = client.get("/api/documents/domains")
@@ -1388,3 +1385,108 @@ def test_crag_grounding_extracts_official_urls_and_handles_timeout_safely():
     ok_err, msg_err = svc.generate_crag_answer("Câu hỏi gây timeout?")
     assert ok_err is False
     assert msg_err == REFUSAL_MESSAGE
+
+
+def test_seed_sample_documents_skips_existing_so_hieu_without_integrity_error(tmp_path: Path):
+    settings = Settings(
+        sqlite_path=str(tmp_path / "seed_dup.db"),
+        vector_backend="memory",
+        embedding_provider="local_hash",
+        reranker_provider="lexical",
+        llm_provider="mock",
+    )
+    store = MetadataStore(settings.resolve_sqlite_path())
+    pipeline = LegalRAGPipeline(settings=settings, store=store)
+
+    # Giả lập đã nạp sẵn bản toàn văn 168/2024/NĐ-CP và 100/2019/NĐ-CP với tên file khác bản mẫu
+    pipeline.ingest_text(
+        "full_nd_168_2024.txt",
+        "Điều 1. Toàn văn Nghị định 168/2024/NĐ-CP bản chính thức có độ dài đủ lớn để lưu trữ.",
+        DocumentCreateMeta(
+            so_hieu="168/2024/NĐ-CP",
+            ten_van_ban="Toàn văn Nghị định 168/2024/NĐ-CP",
+            trang_thai="con_hieu_luc",
+            source_url="https://congbao.chinhphu.vn",
+        ),
+    )
+    seeded = pipeline.seed_sample_documents()
+    assert len(seeded) == 2
+    by_so_hieu = {d.so_hieu: d for d in seeded}
+    # Giữ nguyên bản toàn văn đã tồn tại, không ghi đè thành file mẫu
+    assert by_so_hieu["168/2024/NĐ-CP"].filename == "full_nd_168_2024.txt"
+    assert by_so_hieu["100/2019/NĐ-CP"].filename == "mau_nd_100_2019_gtdb.txt"
+
+
+def test_vectorized_memory_search_and_o1_article_siblings(tmp_path: Path):
+    import numpy as np
+
+    pipeline = _make_pipeline(tmp_path)
+    retriever = pipeline.retriever
+    assert retriever._vec_matrix["structure"] is not None
+    assert retriever._vec_matrix["structure"].shape[0] == len(retriever._chunks["structure"])
+
+    # Sibling lookup O(1) trả đúng các khoản của cùng Điều
+    siblings = retriever.get_article_siblings(
+        next(iter(retriever._chunks["structure"].values())).doc_id,
+        "Điều 7",
+    )
+    assert siblings and all(c.dieu == "Điều 7" for c in siblings)
+
+    # Tìm kiếm vectorized khớp mask only_effective và linh_vuc
+    q_vec = np.asarray(pipeline.embedder.embed_query("vượt đèn đỏ xe máy"), dtype=np.float32)
+    hits_eff = retriever._vector_search_with_vec(q_vec, "structure", True, 5, "tai_nguyen_giao_thong")
+    assert hits_eff
+    assert all(
+        retriever._chunks["structure"][cid].trang_thai == "con_hieu_luc"
+        and retriever._chunks["structure"][cid].linh_vuc == "tai_nguyen_giao_thong"
+        for cid, _ in hits_eff
+    )
+
+    # Sau khi đổi trạng thái 168/2024 sang hết hiệu lực, mask vectorized cập nhật ngay
+    doc_168 = pipeline.store.find_document_by_so_hieu("168/2024/NĐ-CP")
+    assert doc_168 is not None
+    pipeline.update_status(doc_168.doc_id, "het_hieu_luc")
+    hits_after = retriever._vector_search_with_vec(q_vec, "structure", True, 5, "tai_nguyen_giao_thong")
+    assert hits_after == []
+
+
+def test_pipeline_honors_settings_defaults_for_top_k_and_crag(tmp_path: Path, monkeypatch):
+    settings = Settings(
+        sqlite_path=str(tmp_path / "defaults_test.db"),
+        vector_backend="memory",
+        embedding_provider="local_hash",
+        reranker_provider="lexical",
+        llm_provider="mock",
+        top_k_final=2,
+        enable_crag_default=True,
+    )
+    store = MetadataStore(settings.resolve_sqlite_path())
+    pipeline = LegalRAGPipeline(settings=settings, store=store)
+    pipeline.seed_sample_documents()
+
+    crag_calls = {"count": 0}
+
+    def fake_crag(query: str) -> tuple[bool, str]:
+        crag_calls["count"] += 1
+        return True, "**[Nguồn tra cứu trực tuyến - Corrective RAG]** Kết quả giả lập."
+
+    monkeypatch.setattr(pipeline.llm, "generate_crag_answer", fake_crag)
+
+    # Khi không truyền enable_crag / top_k, pipeline dùng giá trị mặc định trong Settings
+    resp_oos = asyncio.run(
+        pipeline.answer(
+            ChatRequest(query="Thuế du hành vũ trụ ở sao Hỏa là bao nhiêu?", mode="hybrid"),
+            log=False,
+        )
+    )
+    assert crag_calls["count"] == 1
+    assert resp_oos.used_crag is True
+    assert resp_oos.refused is False
+
+    resp_naive = asyncio.run(
+        pipeline.answer(
+            ChatRequest(query="vượt đèn đỏ xe máy", mode="naive"),
+            log=False,
+        )
+    )
+    assert len(resp_naive.retrieved_chunks) <= 2

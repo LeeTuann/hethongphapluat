@@ -78,7 +78,7 @@ async def evaluate(
     dataset_override: str | None = None,
 ) -> None:
     dataset_path = (
-        Path(dataset_override)
+        Path(dataset_override).resolve()
         if dataset_override
         else PROJECT_ROOT / "data" / "eval" / "golden_dataset.sample.json"
     )
@@ -120,18 +120,19 @@ async def evaluate(
                 q = item["question"]
                 expected_articles = item.get("expected_articles", [])
                 should_refuse = bool(item.get("should_refuse", False))
+                only_effective = bool(item.get("only_effective", True))
 
                 t0 = time.perf_counter()
                 refused = False
                 if cfg == "C1_Naive_Fixed_Vector":
-                    chunks = pipeline.retriever.search(q, "fixed", "vector", True, 5)
+                    chunks = pipeline.retriever.search(q, "fixed", "vector", only_effective, 5)
                 elif cfg == "C2_Structure_Vector":
-                    chunks = pipeline.retriever.search(q, "structure", "vector", True, 5)
+                    chunks = pipeline.retriever.search(q, "structure", "vector", only_effective, 5)
                 elif cfg == "C3_Structure_Hybrid_RRF":
-                    chunks = pipeline.retriever.search(q, "structure", "hybrid", True, 5)
+                    chunks = pipeline.retriever.search(q, "structure", "hybrid", only_effective, 5)
                 else:
                     resp = await pipeline.answer(
-                        ChatRequest(query=q, mode="hybrid", only_effective=True, top_k=5),
+                        ChatRequest(query=q, mode="hybrid", only_effective=only_effective, top_k=5),
                         log=False,
                     )
                     chunks = resp.retrieved_chunks
@@ -147,18 +148,25 @@ async def evaluate(
                     ndcgs.append(n)
 
             summary[cfg] = {
-                "recall_at_5": round(sum(recalls) / len(recalls), 4),
-                "mrr": round(sum(mrrs) / len(mrrs), 4),
-                "ndcg_at_5": round(sum(ndcgs) / len(ndcgs), 4),
-                "refusal_accuracy": round(sum(refusal_checks) / len(refusal_checks), 4),
-                "avg_latency_ms": round(sum(latencies) / len(latencies), 2),
+                "recall_at_5": round(sum(recalls) / len(recalls), 4) if recalls else 0.0,
+                "mrr": round(sum(mrrs) / len(mrrs), 4) if mrrs else 0.0,
+                "ndcg_at_5": round(sum(ndcgs) / len(ndcgs), 4) if ndcgs else 0.0,
+                "refusal_accuracy": (
+                    round(sum(refusal_checks) / len(refusal_checks), 4) if refusal_checks else 0.0
+                ),
+                "avg_latency_ms": round(sum(latencies) / len(latencies), 2) if latencies else 0.0,
             }
+
+    try:
+        dataset_label = str(dataset_path.relative_to(PROJECT_ROOT))
+    except ValueError:
+        dataset_label = str(dataset_path)
 
     out_path = PROJECT_ROOT / "eval" / "ablation_results.json"
     out_path.write_text(
         json.dumps(
             {
-                "dataset": str(dataset_path.relative_to(PROJECT_ROOT)),
+                "dataset": dataset_label,
                 "num_questions": len(dataset),
                 "results": summary,
             },
