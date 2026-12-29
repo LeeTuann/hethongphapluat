@@ -18,19 +18,54 @@ const SAMPLE_PROMPTS = [
     text: 'Theo Điều 7, hành vi vượt đèn đỏ khi đi xe mô tô bị phạt bao nhiêu tiền?',
   },
   {
-    label: 'Giao thông (đa hành vi)',
+    label: 'Giao thông (3 hành vi)',
     domain: 'tai_nguyen_giao_thong',
     text: 'Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và đo nồng độ cồn ra 0,3 mg/lít khí thở thì bị phạt sao, có bị giữ xe không?',
   },
   {
-    label: 'Luật Dân sự',
-    domain: '',
+    label: 'Giao thông (5 hành vi)',
+    domain: 'tai_nguyen_giao_thong',
+    text: 'Tôi đi xe máy không đội mũ bảo hiểm, vượt đèn đỏ, đi ngược chiều, quên mang bằng lái và uống rượu lái xe nồng độ cồn 0,3 mg/lít khí thở, sau đó có bị giữ xe không?',
+  },
+  {
+    label: 'Đất đai (sang tên sổ đỏ)',
+    domain: 'tai_nguyen_giao_thong',
+    text: 'Gia đình tôi muốn vừa tách sổ đỏ thành 2 thửa vừa sang tên sổ đỏ cho con trai khi đất không có tranh chấp thì cần những điều kiện nào?',
+  },
+  {
+    label: 'Dân sự (ly hôn và tài sản)',
+    domain: 'dan_su',
     text: 'Thủ tục ly hôn đơn phương và chia tài sản chung vợ chồng theo Luật Hôn nhân và Gia đình quy định thế nào?',
   },
   {
-    label: 'Luật Thương mại (Kinh tế)',
+    label: 'Dân sự (mất cọc vay tiền)',
+    domain: 'dan_su',
+    text: 'Đã đặt cọc mua nhà nhưng chủ nhà đổi ý không bán nữa thì có phải đền gấp đôi không? Cho vay lãi suất 36%/năm có vi phạm không?',
+  },
+  {
+    label: 'Hình sự (lừa đảo)',
+    domain: 'hinh_su',
+    text: 'Một người dùng thủ đoạn gian dối chiếm đoạt 15 triệu đồng, sau đó còn đánh người gây thương tích 15% thì phạm những tội nào?',
+  },
+  {
+    label: 'Hành chính (thời hiệu xử phạt)',
+    domain: 'hanh_chinh',
+    text: 'Vụ vi phạm hành chính đã quá 1 năm chưa bị xử phạt, nay cơ quan lại ra quyết định xử phạt thì người dân có thể kiện quyết định hành chính trong bao lâu?',
+  },
+  {
+    label: 'Lao động (báo trước 3 ngày)',
+    domain: 'thuong_mai_kinh_te',
+    text: 'Công ty X đơn phương chấm dứt hợp đồng lao động không xác định thời hạn với chị B với lý do “không phù hợp văn hóa công ty” mà không có căn cứ đánh giá mức độ hoàn thành công việc theo quy chế, đồng thời chỉ báo trước cho chị B đúng 3 ngày.',
+  },
+  {
+    label: 'Quốc tế (quá hạn visa)',
+    domain: 'quoc_te',
+    text: 'Người nước ngoài cư trú quá thời hạn thị thực (visa) tạm trú tại Việt Nam có bị xử phạt và trục xuất không?',
+  },
+  {
+    label: 'Ngoài phạm vi (chống ảo giác)',
     domain: '',
-    text: 'Người sử dụng lao động đơn phương chấm dứt hợp đồng lao động và giữ bằng gốc thì bị xử lý thế nào?',
+    text: 'Điều 999 về thuế du hành vũ trụ và quy định tốc độ cao tốc Autobahn tại Đức là bao nhiêu?',
   },
 ];
 

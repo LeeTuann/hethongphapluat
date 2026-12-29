@@ -89,6 +89,29 @@ function ResultColumn({ title, subtitle, data, accent }: {
   );
 }
 
+const COMPARE_PRESETS = [
+  {
+    label: 'Giao thông 3 hành vi',
+    domain: 'tai_nguyen_giao_thong',
+    text: 'Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và đo nồng độ cồn ra 0,3 mg/lít khí thở thì bị phạt sao, có bị giữ xe không?',
+  },
+  {
+    label: 'Lọc luật mới vs cũ',
+    domain: 'tai_nguyen_giao_thong',
+    text: 'Mức phạt mới hiện hành đối với xe máy vượt đèn đỏ là bao nhiêu, có trừ điểm giấy phép lái xe không?',
+  },
+  {
+    label: 'Lao động (báo trước 3 ngày)',
+    domain: 'thuong_mai_kinh_te',
+    text: 'Công ty X đơn phương chấm dứt hợp đồng lao động không xác định thời hạn với chị B với lý do “không phù hợp văn hóa công ty” mà không có căn cứ đánh giá mức độ hoàn thành công việc theo quy chế, đồng thời chỉ báo trước cho chị B đúng 3 ngày.',
+  },
+  {
+    label: 'Ngoài phạm vi (chống ảo giác)',
+    domain: '',
+    text: 'Điều 999 về thuế du hành vũ trụ và quy định tốc độ cao tốc Autobahn tại Đức là bao nhiêu?',
+  },
+];
+
 export function CompareView({ domains }: { domains: LegalDomainInfo[] }) {
   const [query, setQuery] = useState(
     'Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và đo nồng độ cồn ra 0,3 mg/lít khí thở thì bị phạt sao, có bị giữ xe không?'
@@ -135,6 +158,22 @@ export function CompareView({ domains }: { domains: LegalDomainInfo[] }) {
           onChange={(e) => setQuery(e.target.value)}
           className="mt-3 w-full rounded-xl border border-slate-300 p-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
         />
+
+        <div className="mt-2.5 flex flex-wrap gap-2">
+          {COMPARE_PRESETS.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => {
+                setQuery(preset.text);
+                setSelectedDomain(preset.domain);
+              }}
+              className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-4">

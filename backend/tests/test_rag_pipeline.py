@@ -100,7 +100,17 @@ def test_out_of_scope_query_is_refused(tmp_path: Path):
     assert resp.citations == []
 
 
-def test_fastapi_endpoints_end_to_end():
+def test_fastapi_endpoints_end_to_end(tmp_path: Path, monkeypatch):
+    import app.main as main_mod
+
+    isolated_settings = Settings(
+        sqlite_path=str(tmp_path / "api_e2e.db"),
+        vector_backend="memory",
+        embedding_provider="local_hash",
+        reranker_provider="lexical",
+        llm_provider="mock",
+    )
+    monkeypatch.setattr(main_mod, "settings", isolated_settings)
     app = create_app()
     with TestClient(app) as client:
         h = client.get("/api/health")
