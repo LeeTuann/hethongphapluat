@@ -59,9 +59,11 @@ class Settings(BaseSettings):
 
     api_max_retries: int = 3
     api_retry_base_delay: float = 1.0
+    llm_timeout_seconds: float = 25.0
+    crag_timeout_seconds: float = 15.0
 
     rrf_k: int = 60
-    top_k_retrieve: int = 20
+    top_k_retrieve: int = 30
     top_k_final: int = 5
     rerank_confidence_threshold: float = 0.22
     enable_parent_child_expansion: bool = True

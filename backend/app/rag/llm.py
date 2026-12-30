@@ -1,5 +1,6 @@
 import logging
 import re
+import time
 
 import httpx
 
@@ -133,8 +134,13 @@ class LLMService:
         ):
             try:
                 from google import genai
+                from google.genai import types
 
-                self._gemini_clients = [genai.Client(api_key=key) for key in gemini_keys]
+                timeout_ms = int(max(5.0, float(settings.llm_timeout_seconds)) * 1000)
+                http_opts = types.HttpOptions(timeout=timeout_ms)
+                self._gemini_clients = [
+                    genai.Client(api_key=key, http_options=http_opts) for key in gemini_keys
+                ]
             except Exception as exc:
                 logger.warning("Không khởi tạo được Gemini LLM client (%s).", exc)
         elif self.provider == "gemini":
@@ -374,24 +380,28 @@ class LLMService:
             )
             models = self._gemini_models_list()
             n_clients = len(self._gemini_clients)
-            retries = 1 if (n_clients > 1 or len(models) > 1) else self.settings.api_max_retries
+            budget = max(5.0, float(self.settings.crag_timeout_seconds))
+            deadline = time.monotonic() + budget
             for model_name in models:
                 for offset in range(n_clients):
+                    remaining = deadline - time.monotonic()
+                    if remaining < 2.0:
+                        logger.warning(
+                            "CRAG hết ngân sách thời gian (%.1fs), dừng thử model/key tiếp theo.",
+                            budget,
+                        )
+                        return False, REFUSAL_MESSAGE
                     c_idx = (self._active_gemini_idx + offset) % n_clients
                     client = self._gemini_clients[c_idx]
                     try:
-                        response = call_with_retry(
-                            lambda c=client, m=model_name: c.models.generate_content(
-                                model=m,
-                                contents=prompt,
-                                config=types.GenerateContentConfig(
-                                    temperature=0.1,
-                                    tools=[types.Tool(google_search=types.GoogleSearch())],
-                                ),
+                        response = client.models.generate_content(
+                            model=model_name,
+                            contents=prompt,
+                            config=types.GenerateContentConfig(
+                                temperature=0.1,
+                                tools=[types.Tool(google_search=types.GoogleSearch())],
+                                http_options=types.HttpOptions(timeout=int(remaining * 1000)),
                             ),
-                            max_retries=retries,
-                            base_delay=self.settings.api_retry_base_delay,
-                            label=f"gemini.generate_crag_answer[{model_name}/key#{c_idx + 1}]",
                         )
                         text = (response.text or "").strip()
                         if text:

@@ -6,56 +6,69 @@ interface MarkdownTextProps {
   className?: string;
 }
 
-const INLINE_TOKEN_RE =
-  /(\[Nguồn\s+(\d+)\]|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|\*\*([^*]+)\*\*|`([^`]+)`)/gi;
+const INLINE_TOKEN_SOURCE =
+  '(\\[Nguồn\\s+(\\d+(?:\\s*[,;]\\s*(?:Nguồn\\s*)?\\d+)*)\\]|\\[([^\\]]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)|\\*\\*([^*]+)\\*\\*|\\*([^*\n]+)\\*|`([^`]+)`)';
 
 function renderInline(
   line: string,
   keyPrefix: string,
-  onCitationClick?: (index: number) => void
+  onCitationClick?: (index: number) => void,
+  depth = 0
 ): ReactNode[] {
+  const tokenRe = new RegExp(INLINE_TOKEN_SOURCE, 'gi');
   const nodes: ReactNode[] = [];
   let lastIndex = 0;
   let tokenIdx = 0;
 
-  INLINE_TOKEN_RE.lastIndex = 0;
-  let match: RegExpExecArray | null = INLINE_TOKEN_RE.exec(line);
+  let match: RegExpExecArray | null = tokenRe.exec(line);
   while (match !== null) {
+    const fullMatch = match[1];
+    if (!fullMatch) {
+      tokenRe.lastIndex += 1;
+      match = tokenRe.exec(line);
+      continue;
+    }
+
     if (match.index > lastIndex) {
       nodes.push(line.slice(lastIndex, match.index));
     }
 
-    const fullMatch = match[1];
-    const citationNum = match[2];
+    const citationGroup = match[2];
     const linkLabel = match[3];
     const linkUrl = match[4];
     const boldText = match[5];
-    const codeText = match[6];
+    const italicText = match[6];
+    const codeText = match[7];
     const key = `${keyPrefix}-${tokenIdx++}`;
 
-    if (citationNum !== undefined) {
-      const idx = Number.parseInt(citationNum, 10);
-      if (onCitationClick && Number.isFinite(idx)) {
-        nodes.push(
-          <button
-            key={key}
-            type="button"
-            onClick={() => onCitationClick(idx)}
-            className="mx-0.5 inline-flex items-center rounded bg-blue-100 px-1.5 py-0.5 text-[11px] font-semibold text-blue-800 transition hover:bg-blue-200"
-          >
-            [Nguồn {idx}]
-          </button>
-        );
-      } else {
-        nodes.push(
-          <span
-            key={key}
-            className="mx-0.5 inline-flex items-center rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-blue-800"
-          >
-            [Nguồn {idx}]
-          </span>
-        );
-      }
+    if (citationGroup !== undefined) {
+      const nums = citationGroup.match(/\d+/g) ?? [];
+      nums.forEach((rawNum, nIdx) => {
+        const idx = Number.parseInt(rawNum, 10);
+        const cKey = `${key}-c-${nIdx}`;
+        if (onCitationClick && Number.isFinite(idx)) {
+          nodes.push(
+            <button
+              key={cKey}
+              type="button"
+              onClick={() => onCitationClick(idx)}
+              className="mx-0.5 align-super text-[11px] font-bold text-navy underline decoration-navy/40 underline-offset-2 transition hover:text-brass hover:decoration-brass"
+              title={`Xem nguyên văn căn cứ [${idx}]`}
+            >
+              [{idx}]
+            </button>
+          );
+        } else {
+          nodes.push(
+            <span
+              key={cKey}
+              className="mx-0.5 align-super text-[11px] font-bold text-navy underline decoration-navy/30 underline-offset-2"
+            >
+              [{idx}]
+            </span>
+          );
+        }
+      });
     } else if (linkLabel !== undefined && linkUrl !== undefined) {
       const isSafeHttp = linkUrl.startsWith('http://') || linkUrl.startsWith('https://');
       if (isSafeHttp) {
@@ -65,7 +78,7 @@ function renderInline(
             href={linkUrl}
             target="_blank"
             rel="noreferrer"
-            className="font-medium text-blue-700 underline decoration-blue-300 underline-offset-2 hover:text-blue-900"
+            className="font-medium text-navy underline decoration-navy/40 underline-offset-2 hover:text-brass hover:decoration-brass"
           >
             {linkLabel}
           </a>
@@ -75,15 +88,25 @@ function renderInline(
       }
     } else if (boldText !== undefined) {
       nodes.push(
-        <strong key={key} className="font-semibold text-slate-900">
-          {renderInline(boldText, `${key}-b`, onCitationClick)}
+        <strong key={key} className="font-semibold text-ink">
+          {depth < 4
+            ? renderInline(boldText, `${key}-b`, onCitationClick, depth + 1)
+            : boldText}
         </strong>
+      );
+    } else if (italicText !== undefined) {
+      nodes.push(
+        <em key={key} className="italic text-ink-2">
+          {depth < 4
+            ? renderInline(italicText, `${key}-i`, onCitationClick, depth + 1)
+            : italicText}
+        </em>
       );
     } else if (codeText !== undefined) {
       nodes.push(
         <code
           key={key}
-          className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[12px] text-slate-800"
+          className="rounded-sm border border-line bg-paper px-1 py-0.5 font-mono text-[12px] text-ink"
         >
           {codeText}
         </code>
@@ -93,7 +116,7 @@ function renderInline(
     }
 
     lastIndex = match.index + fullMatch.length;
-    match = INLINE_TOKEN_RE.exec(line);
+    match = tokenRe.exec(line);
   }
 
   if (lastIndex < line.length) {
@@ -122,10 +145,10 @@ export function MarkdownText({ text, onCitationClick, className = '' }: Markdown
       const content = headingMatch[2].trim();
       const cls =
         level === 1
-          ? 'text-base font-bold text-slate-900'
+          ? 'font-serif text-base font-bold text-ink'
           : level === 2
-            ? 'text-sm font-bold text-slate-900'
-            : 'text-sm font-semibold text-slate-800';
+            ? 'font-serif text-[15px] font-bold text-navy'
+            : 'text-sm font-semibold text-ink';
       blocks.push(
         <div key={`h-${i}`} className={cls}>
           {renderInline(content, `h-${i}`, onCitationClick)}
@@ -143,7 +166,7 @@ export function MarkdownText({ text, onCitationClick, className = '' }: Markdown
         i += 1;
       }
       blocks.push(
-        <ul key={`ul-${start}`} className="list-disc space-y-1 pl-5">
+        <ul key={`ul-${start}`} className="list-disc space-y-1.5 pl-5 text-ink-2">
           {items.map((item, idx) => (
             <li key={`uli-${start}-${idx}`}>
               {renderInline(item, `uli-${start}-${idx}`, onCitationClick)}
@@ -162,7 +185,7 @@ export function MarkdownText({ text, onCitationClick, className = '' }: Markdown
         i += 1;
       }
       blocks.push(
-        <ol key={`ol-${start}`} className="list-decimal space-y-1 pl-5">
+        <ol key={`ol-${start}`} className="list-decimal space-y-1.5 pl-5 text-ink-2">
           {items.map((item, idx) => (
             <li key={`oli-${start}-${idx}`}>
               {renderInline(item, `oli-${start}-${idx}`, onCitationClick)}
@@ -186,7 +209,7 @@ export function MarkdownText({ text, onCitationClick, className = '' }: Markdown
       i += 1;
     }
     blocks.push(
-      <p key={`p-${start}`}>
+      <p key={`p-${start}`} className="text-ink-2">
         {paraLines.map((ln, idx) => (
           <Fragment key={`pl-${start}-${idx}`}>
             {idx > 0 && <br />}
@@ -198,7 +221,7 @@ export function MarkdownText({ text, onCitationClick, className = '' }: Markdown
   }
 
   return (
-    <div className={`space-y-2 text-sm leading-relaxed text-slate-800 ${className}`.trim()}>
+    <div className={`space-y-2.5 text-[13.5px] leading-relaxed text-ink-2 ${className}`.trim()}>
       {blocks}
     </div>
   );

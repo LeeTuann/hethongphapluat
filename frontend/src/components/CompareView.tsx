@@ -1,39 +1,69 @@
 import { useState } from 'react';
-import { ArrowLeftRight, Loader2 } from 'lucide-react';
+import { Check, Loader2 } from 'lucide-react';
 import { runCompare } from '../api';
 import { ChatResponse, CompareResponse, LegalDomainInfo } from '../types';
 import { MarkdownText } from './MarkdownText';
 
-function ResultColumn({ title, subtitle, data, accent }: {
+function ResultColumn({
+  title,
+  subtitle,
+  data,
+  proposed,
+}: {
   title: string;
   subtitle: string;
   data: ChatResponse;
-  accent: 'slate' | 'blue';
+  proposed?: boolean;
 }) {
-  const headerClass =
-    accent === 'blue'
-      ? 'border-blue-200 bg-blue-50 text-blue-900'
-      : 'border-slate-200 bg-slate-100 text-slate-800';
-
   return (
-    <div className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className={`border-b px-4 py-3 ${headerClass}`}>
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-bold">{title}</h3>
-            <p className="text-xs opacity-80">{subtitle}</p>
-          </div>
-          <span className="rounded-full bg-white/80 px-2.5 py-0.5 text-xs font-semibold">
-            {data.latency_ms} ms
-          </span>
+    <section
+      className={`flex flex-col overflow-hidden rounded-[3px] border border-line border-t-[3px] bg-surface ${
+        proposed ? 'border-t-navy' : 'border-t-line-strong'
+      }`}
+    >
+      <div
+        className={`flex items-baseline justify-between gap-2 border-b border-line px-4 py-3 sm:px-5 sm:py-3.5 ${
+          proposed ? 'bg-surface-tint' : 'bg-surface-alt'
+        }`}
+      >
+        <div>
+          <h3 className={`font-serif text-[17px] font-bold ${proposed ? 'text-navy' : 'text-ink'}`}>
+            {title}
+          </h3>
+          <p className="mt-0.5 text-xs text-ink-muted">{subtitle}</p>
         </div>
+        <span
+          className={`font-mono text-xs font-bold tabular-nums ${
+            proposed ? 'text-navy' : 'text-ink-2'
+          }`}
+        >
+          {data.latency_ms} ms
+        </span>
       </div>
 
-      <div className="space-y-4 p-4">
+      <div className="flex flex-1 flex-col gap-3.5 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-line pb-2.5 text-xs text-ink-2">
+          <span>
+            Số đoạn giữ lại:{' '}
+            <strong className={proposed ? 'text-moss' : 'text-ink'}>
+              {data.retrieved_chunks.length}
+            </strong>
+          </span>
+          <span>
+            Truy vấn con: <strong>{String(data.sub_queries.length).padStart(2, '0')} ý</strong>
+          </span>
+          <span>
+            Trạng thái:{' '}
+            <strong className={data.refused ? 'text-burgundy' : 'text-moss'}>
+              {data.refused ? 'Từ chối (ngoài phạm vi)' : 'Trả lời có căn cứ'}
+            </strong>
+          </span>
+        </div>
+
         {data.sub_queries.length > 1 && (
-          <div className="rounded-lg bg-indigo-50 p-2.5 text-xs text-indigo-900">
-            <strong>Phân rã tình huống ({data.sub_queries.length} ý):</strong>
-            <ul className="mt-1 list-inside list-disc space-y-0.5">
+          <div className="border-l-2 border-line-strong bg-paper/70 px-3 py-2 text-xs text-ink-2">
+            <div className="mb-1 font-semibold text-ink">Các ý phân rã từ tình huống:</div>
+            <ul className="list-inside list-disc space-y-0.5">
               {data.sub_queries.map((sq, i) => (
                 <li key={i}>{sq}</li>
               ))}
@@ -41,41 +71,56 @@ function ResultColumn({ title, subtitle, data, accent }: {
           </div>
         )}
 
-        <MarkdownText text={data.answer} />
+        <MarkdownText text={data.answer} className="text-[13px]" />
 
-        <div className="overflow-x-auto rounded-xl border border-slate-200">
-          <table className="min-w-full divide-y divide-slate-200 text-xs">
-            <thead className="bg-slate-50 text-left text-slate-600">
-              <tr>
-                <th className="px-2.5 py-2 font-semibold">#</th>
-                <th className="px-2.5 py-2 font-semibold">Nguồn / Điều</th>
-                <th className="px-2.5 py-2 font-semibold text-right">BM25</th>
-                <th className="px-2.5 py-2 font-semibold text-right">Vector</th>
-                <th className="px-2.5 py-2 font-semibold text-right">RRF</th>
-                <th className="px-2.5 py-2 font-semibold text-right">Rerank</th>
+        <div className="mt-auto overflow-x-auto pt-1">
+          <table
+            className={`w-full min-w-[460px] border-collapse border-b-[1.5px] border-t-[1.5px] text-xs ${
+              proposed ? 'border-navy' : 'border-ink'
+            }`}
+          >
+            <thead>
+              <tr className="border-b border-line-strong text-left text-[10.5px] font-bold uppercase tracking-[0.05em] text-ink-muted">
+                <th className="py-2 pr-2">#</th>
+                <th className="py-2 pr-2">Nguồn / Điều</th>
+                <th className="py-2 pl-2 text-right font-mono">BM25</th>
+                <th className="py-2 pl-2 text-right font-mono">Vector</th>
+                <th className="py-2 pl-2 text-right font-mono">RRF</th>
+                <th className="py-2 pl-2 text-right font-mono">Rerank</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
+            <tbody className="divide-y divide-line">
               {data.retrieved_chunks.map((chunk, idx) => (
-                <tr key={chunk.chunk_id} className="align-top hover:bg-slate-50">
-                  <td className="px-2.5 py-2 font-medium text-slate-500">{idx + 1}</td>
-                  <td className="px-2.5 py-2">
-                    <div className="font-semibold text-slate-800">
-                      {chunk.so_hieu} {chunk.dieu ? `· ${chunk.dieu}` : ''}
+                <tr key={chunk.chunk_id} className="align-top hover:bg-paper/60">
+                  <td className="py-2 pr-2 font-mono text-ink-muted">{idx + 1}</td>
+                  <td className="py-2 pr-2">
+                    <div className="font-semibold text-ink">
+                      {chunk.so_hieu}
+                      {chunk.dieu ? ` · ${chunk.dieu}` : ''}
                     </div>
-                    <div className="line-clamp-2 text-slate-500">{chunk.content}</div>
+                    <div className="line-clamp-2 text-[11.5px] text-ink-muted">{chunk.content}</div>
                   </td>
-                  <td className="px-2.5 py-2 text-right font-mono">{chunk.bm25_score.toFixed(2)}</td>
-                  <td className="px-2.5 py-2 text-right font-mono">{chunk.vector_score.toFixed(3)}</td>
-                  <td className="px-2.5 py-2 text-right font-mono">{chunk.rrf_score.toFixed(4)}</td>
-                  <td className="px-2.5 py-2 text-right font-mono font-semibold text-blue-700">
+                  <td className="py-2 pl-2 text-right font-mono tabular-nums text-ink-2">
+                    {chunk.bm25_score.toFixed(2)}
+                  </td>
+                  <td className="py-2 pl-2 text-right font-mono tabular-nums text-ink-2">
+                    {chunk.vector_score.toFixed(3)}
+                  </td>
+                  <td className="py-2 pl-2 text-right font-mono tabular-nums text-ink-2">
+                    {chunk.rrf_score.toFixed(4)}
+                  </td>
+                  <td
+                    className={`py-2 pl-2 text-right font-mono font-bold tabular-nums ${
+                      proposed ? 'text-navy' : 'text-ink-2'
+                    }`}
+                  >
                     {chunk.rerank_score.toFixed(3)}
                   </td>
                 </tr>
               ))}
               {data.retrieved_chunks.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-3 py-4 text-center text-slate-400">
+                  <td colSpan={6} className="py-5 text-center text-ink-muted">
                     Không có đoạn đạt ngưỡng tin cậy.
                   </td>
                 </tr>
@@ -84,7 +129,7 @@ function ResultColumn({ title, subtitle, data, accent }: {
           </table>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -95,7 +140,7 @@ const COMPARE_PRESETS = [
     text: 'Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và đo nồng độ cồn ra 0,3 mg/lít khí thở thì bị phạt sao, có bị giữ xe không?',
   },
   {
-    label: 'Lọc luật mới vs cũ',
+    label: 'Lọc văn bản mới và cũ',
     domain: 'giao_thong',
     text: 'Mức phạt mới hiện hành đối với xe máy vượt đèn đỏ là bao nhiêu, có trừ điểm giấy phép lái xe không?',
   },
@@ -105,16 +150,14 @@ const COMPARE_PRESETS = [
     text: 'Công ty X đơn phương chấm dứt hợp đồng lao động không xác định thời hạn với chị B với lý do “không phù hợp văn hóa công ty” mà không có căn cứ đánh giá mức độ hoàn thành công việc theo quy chế, đồng thời chỉ báo trước cho chị B đúng 3 ngày.',
   },
   {
-    label: 'Ngoài phạm vi (chống ảo giác)',
+    label: 'Ngoài phạm vi kho dữ liệu',
     domain: '',
     text: 'Điều 999 về thuế du hành vũ trụ và quy định tốc độ cao tốc Autobahn tại Đức là bao nhiêu?',
   },
 ];
 
 export function CompareView({ domains }: { domains: LegalDomainInfo[] }) {
-  const [query, setQuery] = useState(
-    'Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và đo nồng độ cồn ra 0,3 mg/lít khí thở thì bị phạt sao, có bị giữ xe không?'
-  );
+  const [query, setQuery] = useState(COMPARE_PRESETS[0].text);
   const [selectedDomain, setSelectedDomain] = useState('');
   const [onlyEffective, setOnlyEffective] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -142,89 +185,102 @@ export function CompareView({ domains }: { domains: LegalDomainInfo[] }) {
 
   return (
     <div className="space-y-5">
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="text-sm font-semibold text-slate-900">
-          Chế độ Đối chiếu: Naive RAG vs. Hybrid RAG (Inspect điểm số)
-        </h2>
-        <p className="mt-1 text-xs text-slate-500">
-          Dùng trực tiếp khi demo trước hội đồng để so sánh số điều luật truy xuất được, bảng điểm
-          BM25 / Vector / RRF / Rerank và khả năng từ chối câu hỏi ngoài phạm vi.
-        </p>
-
-        <textarea
-          rows={3}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-              e.preventDefault();
-              void handleCompare();
-            }
-          }}
-          className="mt-3 w-full rounded-xl border border-slate-300 p-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
-        />
-
-        <div className="mt-2.5 flex flex-wrap gap-2">
-          {COMPARE_PRESETS.map((preset) => (
-            <button
-              key={preset.label}
-              type="button"
-              onClick={() => {
-                setQuery(preset.text);
-                setSelectedDomain(preset.domain);
-              }}
-              className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
-            >
-              {preset.label}
-            </button>
-          ))}
+      <div>
+        <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-brass">
+          Mục 04 · Thực nghiệm đối chứng
         </div>
+        <h1 className="mt-1 font-serif text-2xl font-bold leading-tight tracking-tight text-ink sm:text-[32px]">
+          Đối chiếu Naive RAG và Hybrid RAG
+        </h1>
+        <p className="mt-1 text-sm text-ink-2">
+          Bảng so sánh kết quả truy xuất, điểm xếp hạng BM25 / Vector / RRF / Rerank phục vụ đánh
+          giá trước hội đồng.
+        </p>
+      </div>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-4">
-            <label className="inline-flex items-center gap-2 text-xs text-slate-600">
-              <span className="font-medium text-slate-700">Nhóm luật:</span>
-              <select
-                value={selectedDomain}
-                onChange={(e) => setSelectedDomain(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800"
-              >
-                <option value="">Tất cả 6 nhóm luật</option>
-                {domains.map((d) => (
-                  <option key={d.domain_id} value={d.domain_id}>
-                    {d.name} ({d.document_count} VB)
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-600">
-              <input
-                type="checkbox"
-                checked={onlyEffective}
-                onChange={(e) => setOnlyEffective(e.target.checked)}
-                className="rounded border-slate-300 text-blue-600"
-              />
-              Chỉ lọc văn bản còn hiệu lực
-            </label>
-          </div>
+      <section className="rounded-[5px] border border-line bg-surface p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-stretch">
+          <textarea
+            rows={2}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                void handleCompare();
+              }
+            }}
+            className="min-w-0 flex-1 rounded border border-line-strong bg-surface-input px-3 py-2 text-[13.5px] text-ink focus:border-navy focus:bg-surface focus:outline-none"
+          />
           <button
             type="button"
             onClick={() => void handleCompare()}
             disabled={loading || !query.trim()}
-            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded bg-navy-btn px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-navy-btn-hover disabled:opacity-50"
           >
-            {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <ArrowLeftRight className="h-4 w-4" />
-            )}
-            Chạy so sánh song song
+            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+            Chạy đối chứng
           </button>
         </div>
-      </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-2">
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="text-ink-muted">Tình huống thử:</span>
+            {COMPARE_PRESETS.map((preset) => {
+              const active = query === preset.text;
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    setQuery(preset.text);
+                    setSelectedDomain(preset.domain);
+                  }}
+                  className={
+                    active
+                      ? 'border-b-[1.5px] border-navy pb-0.5 font-bold text-navy'
+                      : 'text-ink-2 hover:text-navy'
+                  }
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4">
+            <select
+              value={selectedDomain}
+              onChange={(e) => setSelectedDomain(e.target.value)}
+              className="w-full rounded border border-line-strong bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-navy focus:outline-none sm:w-auto sm:py-1"
+            >
+              <option value="">Tất cả {domains.length || 6} lĩnh vực</option>
+              {domains.map((d) => (
+                <option key={d.domain_id} value={d.domain_id}>
+                  {d.name} ({d.document_count} VB)
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => setOnlyEffective((prev) => !prev)}
+              className="inline-flex items-center gap-1.5"
+            >
+              <span
+                className={`flex h-3.5 w-3.5 items-center justify-center rounded-[2px] ${
+                  onlyEffective ? 'bg-navy-btn text-white' : 'border border-line-strong bg-surface'
+                }`}
+              >
+                {onlyEffective && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+              </span>
+              <span>Chỉ lọc văn bản còn hiệu lực</span>
+            </button>
+          </div>
+        </div>
+      </section>
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+        <div className="border-l-[3px] border-burgundy bg-surface px-4 py-3 text-sm text-burgundy">
           {error}
         </div>
       )}
@@ -232,16 +288,15 @@ export function CompareView({ domains }: { domains: LegalDomainInfo[] }) {
       {result && (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
           <ResultColumn
-            title="Baseline: Naive RAG"
-            subtitle="Fixed-size chunking + Vector Search thuần"
+            title="Cấu hình cơ sở (Naive RAG)"
+            subtitle="Cắt đoạn cố định 500 ký tự · Vector Search thuần"
             data={result.naive}
-            accent="slate"
           />
           <ResultColumn
-            title="Đề xuất: Hybrid RAG + Reranker"
-            subtitle="Structure-aware Chunking + BM25 + Vector + RRF + Decomposition"
+            title="Cấu hình đề xuất (Hybrid RAG)"
+            subtitle="Structure-aware · BM25 + Vector (RRF) · Decomposition · Reranker"
             data={result.hybrid}
-            accent="blue"
+            proposed
           />
         </div>
       )}

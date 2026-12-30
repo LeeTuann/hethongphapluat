@@ -1,18 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import {
-  BookOpen,
-  CheckCircle2,
-  Database,
-  Download,
-  ExternalLink,
-  Eye,
-  Globe,
-  KeyRound,
-  Layers,
-  Loader2,
-  Trash2,
-  UploadCloud,
-} from 'lucide-react';
+import { ExternalLink, Eye, KeyRound, Loader2, Trash2, UploadCloud } from 'lucide-react';
 import {
   deleteDocument,
   fetchDocumentChunks,
@@ -39,6 +26,45 @@ interface DocumentsViewProps {
   documents: DocumentInfo[];
   domains: LegalDomainInfo[];
   onRefresh: () => Promise<void>;
+}
+
+function StatusButton({
+  status,
+  onClick,
+}: {
+  status: TrangThaiHieuLuc;
+  onClick: () => void;
+}) {
+  const colorCls =
+    status === 'con_hieu_luc'
+      ? 'text-moss'
+      : status === 'sua_doi'
+        ? 'text-brass'
+        : 'text-burgundy';
+  const dotCls =
+    status === 'con_hieu_luc'
+      ? 'bg-moss'
+      : status === 'sua_doi'
+        ? 'bg-brass'
+        : 'bg-burgundy';
+  const label =
+    status === 'con_hieu_luc'
+      ? 'Còn hiệu lực'
+      : status === 'sua_doi'
+        ? 'Đã sửa đổi'
+        : 'Hết hiệu lực';
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title="Bấm để chuyển đổi Còn hiệu lực / Hết hiệu lực"
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-transparent px-2 py-0.5 text-xs font-semibold transition hover:border-line-strong hover:bg-paper ${colorCls}`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${dotCls}`} />
+      {label}
+    </button>
+  );
 }
 
 export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewProps) {
@@ -163,9 +189,9 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
       await onRefresh();
       await refreshCatalog();
       setMessage(
-        `Đã tải từ Công báo Chính phủ và nạp “${doc.so_hieu}” vào nhóm ${
+        `Đã tải từ Công báo Chính phủ và nạp “${doc.so_hieu}” vào lĩnh vực ${
           domainNameById.get(doc.linh_vuc) ?? doc.linh_vuc
-        } (${doc.structure_chunk_count} structure chunks / ${doc.fixed_chunk_count} fixed chunks).`
+        } (${doc.structure_chunk_count} điều khoản / ${doc.fixed_chunk_count} đoạn cố định).`
       );
     } catch (err) {
       setError(
@@ -204,7 +230,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
       setUrlTenVanBan('');
       setUrlLoaiVanBan('');
       setMessage(
-        `Đã tải từ cổng chính thống và nạp “${doc.so_hieu}” (${doc.structure_chunk_count} structure chunks / ${doc.fixed_chunk_count} fixed chunks).`
+        `Đã tải từ cổng chính thống và nạp “${doc.so_hieu}” (${doc.structure_chunk_count} điều khoản / ${doc.fixed_chunk_count} đoạn cố định).`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lỗi tải văn bản từ URL.');
@@ -238,7 +264,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
       setSoHieu('');
       setTenVanBan('');
       setMessage(
-        `Đã nạp “${doc.so_hieu}” (${doc.structure_chunk_count} structure chunks / ${doc.fixed_chunk_count} fixed chunks).`
+        `Đã nạp “${doc.so_hieu}” (${doc.structure_chunk_count} điều khoản / ${doc.fixed_chunk_count} đoạn cố định).`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lỗi tải văn bản lên.');
@@ -292,212 +318,189 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
     }
   }
 
+  const inputCls =
+    'w-full rounded border border-line-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-navy focus:outline-none';
+
   return (
     <div className="space-y-6">
-      {/* Thanh công cụ chính */}
-      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div>
+        <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-brass">
+          Quản trị kho dữ liệu
+        </div>
+        <h1 className="mt-1 font-serif text-2xl font-bold leading-tight tracking-tight text-ink sm:text-[32px]">
+          Quản trị văn bản pháp luật
+        </h1>
+        <p className="mt-1 text-sm text-ink-2">
+          Nạp từ Công báo Chính phủ, dán URL chính thống hoặc tải file .docx, .pdf, .txt, .md kèm
+          thông tin hiệu lực.
+        </p>
+      </div>
+
+      {/* Toolbar */}
+      <section className="space-y-3 rounded-[5px] border border-line bg-surface p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">
-              Quản trị Kho văn bản Pháp luật đa lĩnh vực (6 Nhóm luật Demo)
-            </h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Hỗ trợ nạp 1-click từ Công báo Chính phủ cho cả 6 nhóm luật, dán URL chính thống (
-              <code>congbao.chinhphu.vn</code>, <code>chinhphu.vn</code>, <code>vbpl.vn</code>) hoặc
-              tải file <code>.docx</code>, <code>.pdf</code>, <code>.txt</code>, <code>.md</code>.
-            </p>
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <KeyRound className="h-4 w-4 text-ink-muted" />
+            <label className="text-xs font-semibold text-ink">X-Admin-Key (tùy chọn):</label>
+            <input
+              type="password"
+              value={adminKey}
+              onChange={(e) => handleAdminKeyChange(e.target.value)}
+              placeholder="Chỉ cần khi backend bật ADMIN_API_KEY"
+              className="w-full rounded border border-line-strong bg-surface-input px-2.5 py-1.5 text-xs text-ink focus:border-navy focus:bg-surface focus:outline-none sm:w-64"
+            />
+            <span className="text-[11px] text-ink-muted">Lưu tạm trong sessionStorage</span>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-2.5">
             <button
               type="button"
               onClick={() => void handleSeed()}
               disabled={seeding || seedingCorpus}
-              className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 rounded border border-line-strong bg-surface px-3.5 py-2 text-xs font-semibold text-ink transition hover:border-navy hover:text-navy disabled:opacity-50"
             >
-              {seeding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Database className="h-4 w-4" />}
+              {seeding && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Nạp mẫu nhanh (2 trích đoạn)
             </button>
             <button
               type="button"
               onClick={() => void handleSeedCorpus()}
               disabled={seeding || seedingCorpus}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 rounded bg-navy-btn px-4 py-2 text-xs font-semibold text-white transition hover:bg-navy-btn-hover disabled:opacity-50"
             >
-              {seedingCorpus ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <BookOpen className="h-4 w-4" />
-              )}
-              Nạp sẵn cụm Giao thông (5 VB Công báo CP)
+              {seedingCorpus && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              Nạp sẵn cụm Giao thông (5 VB)
             </button>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
-          <KeyRound className="h-3.5 w-3.5 text-slate-400" />
-          <label className="text-xs font-medium text-slate-600">X-Admin-Key (tùy chọn):</label>
-          <input
-            type="password"
-            value={adminKey}
-            onChange={(e) => handleAdminKeyChange(e.target.value)}
-            placeholder="Chỉ cần nhập nếu backend bật ADMIN_API_KEY"
-            className="w-72 max-w-full rounded-lg border border-slate-300 px-2.5 py-1 text-xs focus:border-blue-500 focus:outline-none"
-          />
-          <span className="text-[11px] text-slate-400">
-            Lưu tạm trong phiên trình duyệt (sessionStorage)
-          </span>
-        </div>
-      </div>
+      </section>
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div className="border-l-[3px] border-burgundy bg-surface px-4 py-3 text-sm text-burgundy">
           {error}
         </div>
       )}
       {message && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        <div className="border-l-[3px] border-moss bg-surface px-4 py-3 text-sm text-moss">
           {message}
         </div>
       )}
 
-      {/* Bảng thẻ 6 Nhóm pháp luật Việt Nam */}
+      {/* 6 domain filter cards */}
       {domains.length > 0 && (
-        <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Layers className="h-4 w-4 text-blue-600" />
-              <h3 className="text-sm font-semibold text-slate-900">
-                6 Nhóm pháp luật Việt Nam (bấm để lọc kho và danh mục nạp)
-              </h3>
-            </div>
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line-strong pb-2">
+            <h2 className="font-serif text-[19px] font-bold text-ink">
+              6 lĩnh vực pháp luật (bấm để lọc kho và danh mục nạp)
+            </h2>
             <button
               type="button"
               onClick={() => handleSelectDomain('')}
-              className={`rounded-full px-3 py-1 text-xs font-semibold ${
+              className={`text-xs font-semibold ${
                 activeDomainFilter === ''
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  ? 'border-b-[1.5px] border-navy pb-0.5 text-navy'
+                  : 'text-ink-muted hover:text-navy'
               }`}
             >
               Tất cả ({documents.length} VB)
             </button>
           </div>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-            {domains.map((dom) => {
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
+            {domains.map((dom, idx) => {
               const active = activeDomainFilter === dom.domain_id;
               return (
                 <button
                   key={dom.domain_id}
                   type="button"
                   onClick={() => handleSelectDomain(active ? '' : dom.domain_id)}
-                  className={`flex flex-col rounded-xl border p-3 text-left transition ${
+                  className={`flex flex-col rounded border p-3 text-left transition sm:p-3.5 ${
                     active
-                      ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-300'
-                      : 'border-slate-200 bg-slate-50/70 hover:border-blue-300 hover:bg-white'
+                      ? 'border-navy bg-navy-soft/60'
+                      : 'border-line bg-surface hover:border-navy'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-900">{dom.name}</span>
-                    <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                        dom.document_count > 0
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-slate-200 text-slate-600'
-                      }`}
-                    >
-                      {dom.document_count} VB
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-serif text-xs font-bold text-brass">
+                      {String(idx + 1).padStart(2, '0')}
+                    </span>
+                    <span className="tabular-nums text-[11.5px] text-ink-muted">
+                      {dom.document_count} VB · {dom.chunk_count.toLocaleString('vi-VN')} đoạn
                     </span>
                   </div>
-                  <div className="mt-1 text-[11px] font-medium text-blue-700">
-                    {dom.representative_laws}
-                  </div>
-                  <div className="mt-1 line-clamp-2 text-[11px] text-slate-500">
-                    {dom.description}
-                  </div>
-                  {dom.chunk_count > 0 && (
-                    <div className="mt-2 text-[10px] text-slate-500">
-                      {dom.chunk_count} structure chunks
-                    </div>
-                  )}
+                  <div className="mt-1 text-sm font-bold text-navy">{dom.name}</div>
+                  <div className="mt-0.5 text-xs text-ink-2">{dom.representative_laws}</div>
                 </button>
               );
             })}
           </div>
-        </div>
+        </section>
       )}
 
-      {/* Kho văn bản chính thống theo 6 nhóm luật (1-click tải từ Công báo Chính phủ) */}
-      <div className="space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/30 p-5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <BookOpen className="h-4 w-4 text-indigo-700" />
-            <h3 className="text-sm font-semibold text-slate-900">
-              Kho văn bản chính thống từ Công báo Chính phủ (1-click tải và đánh chỉ mục)
-            </h3>
-          </div>
-          <span className="text-[11px] text-slate-500">
-            Đang hiển thị {catalog.length} văn bản
+      {/* Official catalog */}
+      <section className="overflow-hidden rounded-[3px] border border-line border-t-[3px] border-t-navy bg-surface">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-5 py-3.5">
+          <h2 className="font-serif text-[18px] font-bold text-ink">
+            Danh mục văn bản chính thống từ Công báo Chính phủ
+          </h2>
+          <span className="tabular-nums text-xs text-ink-muted">
+            Hiển thị {catalog.length} văn bản
             {activeDomainFilter
-              ? ` · nhóm ${domainNameById.get(activeDomainFilter) ?? activeDomainFilter}`
-              : ' · tất cả 6 nhóm luật'}
+              ? ` · ${domainNameById.get(activeDomainFilter) ?? activeDomainFilter}`
+              : ' · tất cả 6 lĩnh vực'}
           </span>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-          <table className="min-w-full divide-y divide-slate-200 text-xs">
-            <thead className="bg-slate-50 text-left font-semibold uppercase tracking-wide text-slate-500">
-              <tr>
-                <th className="px-3 py-2.5">Số hiệu</th>
-                <th className="px-3 py-2.5">Tên văn bản</th>
-                <th className="px-3 py-2.5">Nhóm luật</th>
-                <th className="px-3 py-2.5 text-right">Hành động</th>
+        <div className="overflow-x-auto">
+          <table className="min-w-full border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-line-strong bg-surface-alt text-left text-[10.5px] font-bold uppercase tracking-[0.06em] text-ink-muted">
+                <th className="px-4 py-2.5">Số hiệu</th>
+                <th className="px-4 py-2.5">Tên văn bản</th>
+                <th className="px-4 py-2.5">Lĩnh vực</th>
+                <th className="px-4 py-2.5 text-right">Trạng thái nạp</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-line">
               {catalog.map((item) => {
                 const isBusy = loadingCatalogId === item.catalog_id;
                 return (
-                  <tr key={item.catalog_id} className="hover:bg-slate-50">
-                    <td className="whitespace-nowrap px-3 py-2.5 font-semibold text-slate-900">
+                  <tr key={item.catalog_id} className="hover:bg-paper/60">
+                    <td className="whitespace-nowrap px-4 py-2.5 tabular-nums font-bold text-navy">
                       {item.so_hieu}
                     </td>
-                    <td className="px-3 py-2.5">
-                      <div className="font-medium text-slate-800">{item.ten_van_ban}</div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                    <td className="px-4 py-2.5">
+                      <div className="font-medium text-ink">{item.ten_van_ban}</div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
                         <span>{item.loai_van_ban}</span>
                         <span>· Hiệu lực: {item.ngay_hieu_luc}</span>
                         <a
                           href={item.url}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-0.5 text-blue-600 hover:underline"
+                          className="inline-flex items-center gap-0.5 font-medium text-navy hover:text-brass"
                         >
                           Nguồn CP <ExternalLink className="h-3 w-3" />
                         </a>
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5">
-                      <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-800">
-                        {domainNameById.get(item.domain_id) ?? item.domain_id}
-                      </span>
+                    <td className="whitespace-nowrap px-4 py-2.5 text-ink-2">
+                      {domainNameById.get(item.domain_id) ?? item.domain_id}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                    <td className="whitespace-nowrap px-4 py-2.5 text-right">
                       {item.already_loaded ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Đã có trong kho
+                        <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-moss">
+                          <span className="h-1.5 w-1.5 rounded-full bg-moss" />
+                          Đã có trong kho
                         </span>
                       ) : (
                         <button
                           type="button"
                           onClick={() => void handleImportCatalogItem(item)}
                           disabled={loadingCatalogId !== null}
-                          className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 rounded bg-navy-btn px-3 py-1.5 text-[11.5px] font-semibold text-white transition hover:bg-navy-btn-hover disabled:opacity-50"
                         >
-                          {isBusy ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Download className="h-3.5 w-3.5" />
-                          )}
-                          {isBusy ? 'Đang tải...' : 'Tải và Nạp ngay'}
+                          {isBusy && <Loader2 className="h-3 w-3 animate-spin" />}
+                          {isBusy ? 'Đang tải...' : 'Tải và nạp'}
                         </button>
                       )}
                     </td>
@@ -507,311 +510,291 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
 
-      {/* Nhập trực tiếp từ URL cổng pháp luật chính thống */}
-      <form
-        onSubmit={(e) => void handleImportUrl(e)}
-        className="space-y-4 rounded-2xl border border-blue-200 bg-blue-50/40 p-5 shadow-sm"
-      >
-        <div className="flex items-center gap-2">
-          <Globe className="h-4 w-4 text-blue-700" />
-          <h3 className="text-sm font-semibold text-slate-900">
-            Nhập trực tiếp từ URL cổng pháp luật chính thống khác
+      {/* URL import + File upload */}
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+        <form
+          onSubmit={(e) => void handleImportUrl(e)}
+          className="space-y-3.5 rounded-[5px] border border-line bg-surface p-5"
+        >
+          <h3 className="border-b border-line pb-2 font-serif text-[17px] font-bold text-ink">
+            Nhập từ URL cổng pháp luật chính thống
           </h3>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-          <div className="lg:col-span-3">
-            <label className="mb-1 block text-xs font-medium text-slate-700">
-              URL văn bản chính thống (congbao.chinhphu.vn / chinhphu.vn / vanban.chinhphu.vn /
-              vbpl.vn / quochoi.vn) *
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-ink">
+              URL chính thống (congbao.chinhphu.vn / chinhphu.vn / vbpl.vn / quochoi.vn) *
             </label>
             <input
               type="url"
               value={importUrl}
               onChange={(e) => setImportUrl(e.target.value)}
               placeholder="https://congbao.chinhphu.vn/van-ban/..."
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+              className={inputCls}
             />
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
-              Số hiệu (để trống để tự nhận diện)
-            </label>
-            <input
-              type="text"
-              value={urlSoHieu}
-              onChange={(e) => setUrlSoHieu(e.target.value)}
-              placeholder="Tự động từ trang nguồn"
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-            />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-ink">
+                Số hiệu (tùy chọn)
+              </label>
+              <input
+                type="text"
+                value={urlSoHieu}
+                onChange={(e) => setUrlSoHieu(e.target.value)}
+                placeholder="Tự nhận diện"
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-ink">Lĩnh vực</label>
+              <select
+                value={urlLinhVuc}
+                onChange={(e) => setUrlLinhVuc(e.target.value)}
+                className={inputCls}
+              >
+                {domains.map((d) => (
+                  <option key={d.domain_id} value={d.domain_id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-semibold text-ink">
+                Tên văn bản (tùy chọn)
+              </label>
+              <input
+                type="text"
+                value={urlTenVanBan}
+                onChange={(e) => setUrlTenVanBan(e.target.value)}
+                placeholder="Tự động trích xuất tiêu đề"
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-ink">Loại văn bản</label>
+              <select
+                value={urlLoaiVanBan}
+                onChange={(e) => setUrlLoaiVanBan(e.target.value)}
+                className={inputCls}
+              >
+                <option value="">Tự động nhận diện</option>
+                <option value="Văn bản hợp nhất">Văn bản hợp nhất</option>
+                <option value="Hiến pháp">Hiến pháp</option>
+                <option value="Bộ luật">Bộ luật</option>
+                <option value="Luật">Luật</option>
+                <option value="Nghị định">Nghị định</option>
+                <option value="Thông tư">Thông tư</option>
+                <option value="Quyết định">Quyết định</option>
+                <option value="Nghị quyết">Nghị quyết</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-ink">
+                Trạng thái hiệu lực
+              </label>
+              <select
+                value={urlTrangThai}
+                onChange={(e) => setUrlTrangThai(e.target.value as TrangThaiHieuLuc)}
+                className={inputCls}
+              >
+                <option value="con_hieu_luc">Còn hiệu lực</option>
+                <option value="het_hieu_luc">Hết hiệu lực</option>
+                <option value="sua_doi">Đã sửa đổi / bổ sung</option>
+              </select>
+            </div>
           </div>
-          <div className="lg:col-span-2">
-            <label className="mb-1 block text-xs font-medium text-slate-700">
-              Tên văn bản (để trống để tự nhận diện)
-            </label>
-            <input
-              type="text"
-              value={urlTenVanBan}
-              onChange={(e) => setUrlTenVanBan(e.target.value)}
-              placeholder="Tự động trích xuất tiêu đề / trích yếu"
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">Nhóm luật</label>
-            <select
-              value={urlLinhVuc}
-              onChange={(e) => setUrlLinhVuc(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-            >
-              {domains.map((d) => (
-                <option key={d.domain_id} value={d.domain_id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">Loại văn bản</label>
-            <select
-              value={urlLoaiVanBan}
-              onChange={(e) => setUrlLoaiVanBan(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-            >
-              <option value="">Tự động nhận diện</option>
-              <option value="Văn bản hợp nhất">Văn bản hợp nhất</option>
-              <option value="Hiến pháp">Hiến pháp</option>
-              <option value="Bộ luật">Bộ luật</option>
-              <option value="Luật">Luật</option>
-              <option value="Nghị định">Nghị định</option>
-              <option value="Thông tư">Thông tư</option>
-              <option value="Quyết định">Quyết định</option>
-              <option value="Nghị quyết">Nghị quyết</option>
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
-              Trạng thái hiệu lực
-            </label>
-            <select
-              value={urlTrangThai}
-              onChange={(e) => setUrlTrangThai(e.target.value as TrangThaiHieuLuc)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-            >
-              <option value="con_hieu_luc">Còn hiệu lực</option>
-              <option value="het_hieu_luc">Hết hiệu lực</option>
-              <option value="sua_doi">Đã sửa đổi / bổ sung</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-4">
-            <button
-              type="submit"
-              disabled={importingUrl}
-              className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
-            >
-              {importingUrl ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Globe className="h-4 w-4" />
-              )}
-              Tải từ URL và Đánh chỉ mục
-            </button>
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-2">
               <input
                 type="checkbox"
                 checked={urlReplaceExisting}
                 onChange={(e) => setUrlReplaceExisting(e.target.checked)}
-                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                className="accent-navy"
               />
               Ghi đè nếu số hiệu đã tồn tại
             </label>
+            <button
+              type="submit"
+              disabled={importingUrl}
+              className="inline-flex items-center gap-2 rounded bg-navy-btn px-4 py-2 text-xs font-semibold text-white transition hover:bg-navy-btn-hover disabled:opacity-50"
+            >
+              {importingUrl && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              Tải từ URL
+            </button>
           </div>
-          <span className="text-[11px] text-slate-500">
-            Hệ thống chặn URL ngoài tên miền chính thống Nhà nước (chống SSRF và bảo vệ bản quyền).
+        </form>
+
+        <form
+          onSubmit={(e) => void handleUpload(e)}
+          className="space-y-3.5 rounded-[5px] border border-line bg-surface p-5"
+        >
+          <h3 className="border-b border-line pb-2 font-serif text-[17px] font-bold text-ink">
+            Tải file văn bản từ máy tính
+          </h3>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-ink">Số hiệu văn bản *</label>
+              <input
+                type="text"
+                value={soHieu}
+                onChange={(e) => setSoHieu(e.target.value)}
+                placeholder="VD: 91/2015/QH13"
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-ink">Lĩnh vực</label>
+              <select
+                value={linhVuc}
+                onChange={(e) => setLinhVuc(e.target.value)}
+                className={inputCls}
+              >
+                {domains.map((d) => (
+                  <option key={d.domain_id} value={d.domain_id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-semibold text-ink">Tên văn bản *</label>
+              <input
+                type="text"
+                value={tenVanBan}
+                onChange={(e) => setTenVanBan(e.target.value)}
+                placeholder="VD: Bộ luật Dân sự 2015"
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-ink">Loại văn bản</label>
+              <select
+                value={loaiVanBan}
+                onChange={(e) => setLoaiVanBan(e.target.value)}
+                className={inputCls}
+              >
+                <option value="Văn bản hợp nhất">Văn bản hợp nhất</option>
+                <option value="Hiến pháp">Hiến pháp</option>
+                <option value="Bộ luật">Bộ luật</option>
+                <option value="Luật">Luật</option>
+                <option value="Nghị định">Nghị định</option>
+                <option value="Thông tư">Thông tư</option>
+                <option value="Quyết định">Quyết định</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-ink">
+                Trạng thái hiệu lực
+              </label>
+              <select
+                value={trangThai}
+                onChange={(e) => setTrangThai(e.target.value as TrangThaiHieuLuc)}
+                className={inputCls}
+              >
+                <option value="con_hieu_luc">Còn hiệu lực</option>
+                <option value="het_hieu_luc">Hết hiệu lực</option>
+                <option value="sua_doi">Đã sửa đổi / bổ sung</option>
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-semibold text-ink">
+                Link nguồn chính thống
+              </label>
+              <input
+                type="url"
+                value={sourceUrl}
+                onChange={(e) => setSourceUrl(e.target.value)}
+                placeholder="https://congbao.chinhphu.vn/..."
+                className={inputCls}
+              />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <input
+              type="file"
+              accept=".txt,.md,.docx,.pdf"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              className="text-xs text-ink-2 file:mr-2.5 file:rounded file:border file:border-line-strong file:bg-paper file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-navy hover:file:border-navy"
+            />
+            <button
+              type="submit"
+              disabled={uploading}
+              className="inline-flex items-center gap-2 rounded bg-navy-btn px-4 py-2 text-xs font-semibold text-white transition hover:bg-navy-btn-hover disabled:opacity-50"
+            >
+              {uploading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <UploadCloud className="h-3.5 w-3.5" />
+              )}
+              Tải lên và đánh chỉ mục
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {/* Document inventory table */}
+      <section className="overflow-hidden rounded-[3px] border border-line border-t-[3px] border-t-navy bg-surface">
+        <div className="flex items-baseline justify-between border-b border-line px-5 py-3.5">
+          <h2 className="font-serif text-[18px] font-bold text-ink">
+            Văn bản đang lưu trữ ({filteredDocuments.length})
+          </h2>
+          <span className="text-xs text-ink-muted">
+            Bấm trực tiếp trạng thái để chuyển đổi Còn hiệu lực / Hết hiệu lực
           </span>
         </div>
-      </form>
-
-      {/* Form upload */}
-      <form
-        onSubmit={(e) => void handleUpload(e)}
-        className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:grid-cols-2 lg:grid-cols-3"
-      >
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-700">Số hiệu văn bản *</label>
-          <input
-            type="text"
-            value={soHieu}
-            onChange={(e) => setSoHieu(e.target.value)}
-            placeholder="VD: 91/2015/QH13"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-          />
-        </div>
-        <div className="lg:col-span-2">
-          <label className="mb-1 block text-xs font-medium text-slate-700">Tên văn bản *</label>
-          <input
-            type="text"
-            value={tenVanBan}
-            onChange={(e) => setTenVanBan(e.target.value)}
-            placeholder="VD: Bộ luật Dân sự 2015"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-          />
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-700">Loại văn bản</label>
-          <select
-            value={loaiVanBan}
-            onChange={(e) => setLoaiVanBan(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          >
-            <option value="Văn bản hợp nhất">Văn bản hợp nhất</option>
-            <option value="Hiến pháp">Hiến pháp</option>
-            <option value="Bộ luật">Bộ luật</option>
-            <option value="Luật">Luật</option>
-            <option value="Nghị định">Nghị định</option>
-            <option value="Thông tư">Thông tư</option>
-            <option value="Quyết định">Quyết định</option>
-          </select>
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-700">
-            Trạng thái hiệu lực
-          </label>
-          <select
-            value={trangThai}
-            onChange={(e) => setTrangThai(e.target.value as TrangThaiHieuLuc)}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          >
-            <option value="con_hieu_luc">Còn hiệu lực</option>
-            <option value="het_hieu_luc">Hết hiệu lực</option>
-            <option value="sua_doi">Đã sửa đổi / bổ sung</option>
-          </select>
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-700">Nhóm luật</label>
-          <select
-            value={linhVuc}
-            onChange={(e) => setLinhVuc(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-          >
-            {domains.map((d) => (
-              <option key={d.domain_id} value={d.domain_id}>
-                {d.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="md:col-span-2">
-          <label className="mb-1 block text-xs font-medium text-slate-700">
-            Link nguồn chính thống
-          </label>
-          <input
-            type="url"
-            value={sourceUrl}
-            onChange={(e) => setSourceUrl(e.target.value)}
-            placeholder="https://congbao.chinhphu.vn/..."
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-700">Chọn file văn bản *</label>
-          <input
-            type="file"
-            accept=".txt,.md,.docx,.pdf"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            className="w-full text-xs text-slate-600 file:mr-2 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-blue-700 hover:file:bg-blue-100"
-          />
-        </div>
-        <div className="flex items-end md:col-span-2 lg:col-span-3">
-          <button
-            type="submit"
-            disabled={uploading}
-            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-          >
-            {uploading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <UploadCloud className="h-4 w-4" />
-            )}
-            Upload và Đánh chỉ mục (Hybrid + Naive)
-          </button>
-        </div>
-      </form>
-
-      {/* Bảng danh sách văn bản */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-sm">
-            <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-              <tr>
-                <th className="px-4 py-3">Số hiệu</th>
-                <th className="px-4 py-3">Tên văn bản</th>
-                <th className="px-4 py-3">Nhóm luật</th>
-                <th className="px-4 py-3">Chunks (Struct / Fixed)</th>
-                <th className="px-4 py-3">Trạng thái</th>
-                <th className="px-4 py-3 text-right">Thao tác</th>
+          <table className="min-w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-line-strong bg-surface-alt text-left text-[10.5px] font-bold uppercase tracking-[0.06em] text-ink-muted">
+                <th className="px-4 py-2.5">Số hiệu</th>
+                <th className="px-4 py-2.5">Tên văn bản</th>
+                <th className="px-4 py-2.5">Lĩnh vực</th>
+                <th className="px-4 py-2.5">Phân đoạn</th>
+                <th className="px-4 py-2.5">Hiệu lực</th>
+                <th className="px-4 py-2.5 text-right">Thao tác</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-line">
               {filteredDocuments.map((doc) => (
-                <tr key={doc.doc_id} className="hover:bg-slate-50">
-                  <td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-900">
+                <tr key={doc.doc_id} className="hover:bg-paper/60">
+                  <td className="whitespace-nowrap px-4 py-3 tabular-nums font-bold text-navy">
                     {doc.so_hieu}
                   </td>
                   <td className="px-4 py-3">
-                    <div className="font-medium text-slate-800">{doc.ten_van_ban}</div>
-                    <div className="text-xs text-slate-500">
+                    <div className="font-medium text-ink">{doc.ten_van_ban}</div>
+                    <div className="text-xs text-ink-muted">
                       {doc.loai_van_ban} · {doc.filename}
                       {doc.van_ban_thay_the ? ` · Thay thế bởi: ${doc.van_ban_thay_the}` : ''}
                     </div>
                   </td>
-                  <td className="whitespace-nowrap px-4 py-3">
-                    <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-800">
-                      {domainNameById.get(doc.linh_vuc) ?? doc.linh_vuc}
-                    </span>
+                  <td className="whitespace-nowrap px-4 py-3 text-xs text-ink-2">
+                    {domainNameById.get(doc.linh_vuc) ?? doc.linh_vuc}
                   </td>
-                  <td className="px-4 py-3 text-xs text-slate-700">
-                    <span className="font-semibold text-blue-700">{doc.structure_chunk_count}</span>{' '}
-                    / {doc.fixed_chunk_count}
+                  <td className="whitespace-nowrap px-4 py-3 tabular-nums text-xs text-ink-2">
+                    <strong className="text-navy">{doc.structure_chunk_count}</strong> /{' '}
+                    {doc.fixed_chunk_count}
                   </td>
                   <td className="px-4 py-3">
-                    <button
-                      type="button"
+                    <StatusButton
+                      status={doc.trang_thai}
                       onClick={() => void handleToggleStatus(doc)}
-                      title="Bấm để chuyển đổi Còn hiệu lực / Hết hiệu lực"
-                      className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-                        doc.trang_thai === 'con_hieu_luc'
-                          ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                          : doc.trang_thai === 'sua_doi'
-                            ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
-                            : 'bg-rose-100 text-rose-800 hover:bg-rose-200'
-                      }`}
-                    >
-                      {doc.trang_thai === 'con_hieu_luc'
-                        ? 'Còn hiệu lực'
-                        : doc.trang_thai === 'sua_doi'
-                          ? 'Đã sửa đổi'
-                          : 'Hết hiệu lực'}
-                    </button>
+                    />
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="whitespace-nowrap px-4 py-3 text-right">
                     <div className="inline-flex gap-2">
                       <button
                         type="button"
                         onClick={() => void openInspect(doc, 'structure')}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                        className="inline-flex items-center gap-1 rounded border border-line-strong px-2.5 py-1 text-xs font-medium text-ink-2 hover:border-navy hover:text-navy"
                       >
-                        <Eye className="h-3.5 w-3.5" /> Xem chunks
+                        <Eye className="h-3.5 w-3.5" /> Xem đoạn
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleDelete(doc)}
-                        className="inline-flex items-center rounded-lg border border-rose-200 px-2 py-1 text-xs text-rose-700 hover:bg-rose-50"
+                        className="inline-flex items-center rounded border border-line px-2 py-1 text-xs text-burgundy hover:border-burgundy"
                         title="Xóa văn bản"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -822,27 +805,27 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
               ))}
               {filteredDocuments.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-sm text-slate-400">
+                  <td colSpan={6} className="px-4 py-10 text-center text-sm text-ink-muted">
                     {activeDomainFilter
-                      ? 'Chưa có văn bản nào thuộc nhóm luật này. Bấm “Tải và Nạp ngay” trong kho Công báo ở trên!'
-                      : 'Chưa có văn bản nào. Nhấn “Nạp mẫu nhanh” hoặc chọn văn bản trong kho Công báo.'}
+                      ? 'Chưa có văn bản nào thuộc lĩnh vực này. Bấm “Tải và nạp” trong danh mục Công báo ở trên.'
+                      : 'Chưa có văn bản nào. Nhấn “Nạp mẫu nhanh” hoặc chọn văn bản trong danh mục Công báo.'}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
 
-      {/* Preview chunks */}
+      {/* Chunk preview */}
       {inspectDoc && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+        <section className="rounded-[5px] border border-line border-t-[3px] border-t-navy bg-surface p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900">
-                Xem trước Chunks: {inspectDoc.so_hieu}
+              <h3 className="font-serif text-[18px] font-bold text-ink">
+                Xem trước phân đoạn: {inspectDoc.so_hieu}
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-ink-muted">
                 {inspectLoading
                   ? 'Đang tải danh sách đoạn...'
                   : `Đang hiển thị ${Math.min(chunkLimit, chunks.length)} / ${chunks.length} đoạn`}
@@ -852,10 +835,10 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
               <button
                 type="button"
                 onClick={() => void openInspect(inspectDoc, 'structure')}
-                className={`rounded-lg px-3 py-1 text-xs font-semibold ${
+                className={`rounded px-3 py-1.5 text-xs font-semibold ${
                   inspectStrategy === 'structure'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-slate-100 text-slate-700'
+                    ? 'bg-navy-btn text-white'
+                    : 'border border-line-strong bg-surface text-ink-2'
                 }`}
               >
                 Structure-aware
@@ -863,47 +846,36 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
               <button
                 type="button"
                 onClick={() => void openInspect(inspectDoc, 'fixed')}
-                className={`rounded-lg px-3 py-1 text-xs font-semibold ${
+                className={`rounded px-3 py-1.5 text-xs font-semibold ${
                   inspectStrategy === 'fixed'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-slate-100 text-slate-700'
+                    ? 'bg-navy-btn text-white'
+                    : 'border border-line-strong bg-surface text-ink-2'
                 }`}
               >
                 Fixed-size (Naive)
               </button>
             </div>
           </div>
+
           <div className="mt-4 max-h-96 space-y-3 overflow-y-auto pr-1">
             {inspectLoading ? (
-              <div className="flex items-center justify-center gap-2 py-8 text-xs text-slate-500">
-                <Loader2 className="h-4 w-4 animate-spin" /> Đang tải dữ liệu chunks...
+              <div className="flex items-center justify-center gap-2 py-8 text-xs text-ink-muted">
+                <Loader2 className="h-4 w-4 animate-spin" /> Đang tải dữ liệu...
               </div>
             ) : (
               <>
                 {chunks.slice(0, chunkLimit).map((c) => (
                   <div
                     key={c.chunk_id}
-                    className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
+                    className="rounded-[3px] border border-line border-l-2 border-l-navy bg-paper/70 p-3 text-xs"
                   >
-                    <div className="mb-1 flex flex-wrap items-center gap-2 text-slate-600">
-                      <span className="font-mono font-semibold">#{c.chunk_index}</span>
-                      {c.dieu && (
-                        <span className="rounded bg-blue-100 px-1.5 py-0.5 text-blue-800">
-                          {c.dieu}
-                        </span>
-                      )}
-                      {c.khoan && (
-                        <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-indigo-800">
-                          {c.khoan}
-                        </span>
-                      )}
-                      {c.is_table && (
-                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">
-                          Bảng biểu
-                        </span>
-                      )}
+                    <div className="mb-1 flex flex-wrap items-center gap-2 text-ink-muted">
+                      <span className="font-mono font-bold text-navy">#{c.chunk_index}</span>
+                      {c.dieu && <span className="font-semibold text-ink">{c.dieu}</span>}
+                      {c.khoan && <span>· {c.khoan}</span>}
+                      {c.is_table && <span className="font-semibold text-brass">· Bảng biểu</span>}
                     </div>
-                    <pre className="whitespace-pre-wrap font-sans leading-relaxed text-slate-800">
+                    <pre className="whitespace-pre-wrap font-serif text-[13.5px] leading-relaxed text-ink">
                       {c.content}
                     </pre>
                   </div>
@@ -913,7 +885,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
                     <button
                       type="button"
                       onClick={() => setChunkLimit((prev) => prev + 50)}
-                      className="rounded-lg border border-slate-300 bg-white px-4 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      className="rounded border border-line-strong bg-surface px-4 py-1.5 text-xs font-semibold text-navy hover:border-navy"
                     >
                       Xem thêm 50 đoạn (còn {chunks.length - chunkLimit} đoạn)
                     </button>
@@ -922,7 +894,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
               </>
             )}
           </div>
-        </div>
+        </section>
       )}
     </div>
   );

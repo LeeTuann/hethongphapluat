@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import logging
 import time
 from pathlib import Path
 
@@ -36,6 +37,9 @@ from app.schemas import (
 def _make_doc_id(so_hieu: str, filename: str) -> str:
     seed = f"{so_hieu.strip().lower()}::{filename.strip().lower()}"
     return hashlib.sha1(seed.encode("utf-8")).hexdigest()[:12]
+
+
+logger = logging.getLogger(__name__)
 
 
 _SUPP_CLAUSE_MARKERS: tuple[str, ...] = (
@@ -378,7 +382,13 @@ class LegalRAGPipeline:
         sub_top1_ids: set[str] = set()
         sub_compound_matched_ids: set[str] = set()
         for sq, items in zip(sub_queries, batches):
-            per_sub_reranked = await self.reranker.rerank(sq, items, top_k=max(3, top_k))
+            per_sub_reranked = await self.reranker.rerank(
+                sq,
+                items,
+                top_k=max(3, top_k),
+                linh_vuc=linh_vuc,
+                context_query=query,
+            )
             for item in per_sub_reranked:
                 existing = candidate_pool.get(item.chunk_id)
                 if existing is None or item.rerank_score > existing.rerank_score:
@@ -407,7 +417,13 @@ class LegalRAGPipeline:
         if not candidates:
             return is_scenario, sub_queries, []
 
-        full_scored = await self.reranker.rerank(query, candidates, top_k=len(candidates))
+        full_scored = await self.reranker.rerank(
+            query,
+            candidates,
+            top_k=len(candidates),
+            linh_vuc=linh_vuc,
+            context_query=query,
+        )
 
         if not is_scenario or len(sub_queries) <= 1:
             return is_scenario, sub_queries, full_scored[:top_k]
@@ -427,25 +443,69 @@ class LegalRAGPipeline:
                 eff = f_score
             adjusted_by_id[chunk.chunk_id] = chunk.model_copy(update={"rerank_score": eff})
 
+        limit = max(top_k, len(sub_queries))
         ordered_all = sorted(
             adjusted_by_id.values(),
             key=lambda x: (x.rerank_score, x.rrf_score),
             reverse=True,
         )
-        selected: dict[str, RetrievedChunkScore] = {
-            c.chunk_id: c for c in ordered_all[:top_k]
-        }
-        for cid in sub_top1_ids:
-            cand = adjusted_by_id.get(cid)
-            if cand is not None and cand.rerank_score >= threshold:
-                selected[cid] = cand
+        reserved = sorted(
+            (
+                adjusted_by_id[cid]
+                for cid in sub_top1_ids
+                if cid in adjusted_by_id and adjusted_by_id[cid].rerank_score >= threshold
+            ),
+            key=lambda x: (x.rerank_score, x.rrf_score),
+            reverse=True,
+        )[:limit]
+        selected: dict[str, RetrievedChunkScore] = {c.chunk_id: c for c in reserved}
+        per_article_count: dict[tuple[str, str], int] = {}
+        for c in reserved:
+            if c.dieu:
+                key = (c.doc_id, c.dieu)
+                per_article_count[key] = per_article_count.get(key, 0) + 1
+
+        # Pass 1: ưu tiên đa dạng Điều (giới hạn tối đa 2 khoản/Điều để tránh 1 Điều chiếm hết slot)
+        for cand in ordered_all:
+            if len(selected) >= limit:
+                break
+            if cand.chunk_id in selected:
+                continue
+            if cand.dieu:
+                key = (cand.doc_id, cand.dieu)
+                if per_article_count.get(key, 0) >= 2:
+                    continue
+                per_article_count[key] = per_article_count.get(key, 0) + 1
+            selected[cand.chunk_id] = cand
+
+        # Pass 2: bù thêm nếu chưa đủ limit
+        if len(selected) < limit:
+            for cand in ordered_all:
+                if len(selected) >= limit:
+                    break
+                if cand.chunk_id not in selected:
+                    selected[cand.chunk_id] = cand
 
         ordered = sorted(
             selected.values(),
             key=lambda x: (x.rerank_score, x.rrf_score),
             reverse=True,
         )
-        return is_scenario, sub_queries, ordered[: max(top_k, len(sub_queries))]
+        return is_scenario, sub_queries, ordered
+
+    async def _run_crag_with_timeout(self, query: str) -> tuple[bool, str]:
+        timeout_sec = max(5.0, float(self.settings.crag_timeout_seconds)) + 2.0
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(self.llm.generate_crag_answer, query),
+                timeout=timeout_sec,
+            )
+        except asyncio.TimeoutError:
+            logger.warning(
+                "CRAG vượt quá giới hạn chờ %.1fs, trả về thông báo từ chối an toàn.",
+                timeout_sec,
+            )
+            return False, REFUSAL_MESSAGE
 
     async def answer(self, request: ChatRequest, log: bool = True) -> ChatResponse:
         start = time.perf_counter()
@@ -508,9 +568,7 @@ class LegalRAGPipeline:
             used_crag = False
             answer_text = REFUSAL_MESSAGE
             if enable_crag:
-                used_crag, crag_text = await asyncio.to_thread(
-                    self.llm.generate_crag_answer, request.query
-                )
+                used_crag, crag_text = await self._run_crag_with_timeout(request.query)
                 answer_text = crag_text
 
             latency_ms = round((time.perf_counter() - start) * 1000, 2)
@@ -550,9 +608,7 @@ class LegalRAGPipeline:
         ungrounded, cleaned_text = is_ungrounded_llm_answer(answer_text)
         if ungrounded:
             if enable_crag:
-                used_crag, crag_text = await asyncio.to_thread(
-                    self.llm.generate_crag_answer, request.query
-                )
+                used_crag, crag_text = await self._run_crag_with_timeout(request.query)
                 if used_crag:
                     latency_ms = round((time.perf_counter() - start) * 1000, 2)
                     resp = ChatResponse(

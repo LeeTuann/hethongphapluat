@@ -1525,3 +1525,209 @@ def test_store_migrates_legacy_domain_ids_and_splits_catalog_laws(tmp_path: Path
     assert docs["18/VBHN-VPQH"] == "kinh_te_lao_dong"
     assert docs["62/VBHN-VPQH"] == "hanh_chinh"
     assert docs["99/2025/TT-BTC"] == "kinh_te_lao_dong"
+
+
+def test_reranker_batch_bm25_and_soft_criminal_noise_penalty():
+    from app.rag.reranker import RerankerService, _should_penalize_criminal_noise
+    from app.schemas import RetrievedChunkScore
+
+    admin_q = "Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và có nồng độ cồn thì bị phạt sao?"
+    assert _should_penalize_criminal_noise(admin_q, linh_vuc="") is True
+    assert _should_penalize_criminal_noise(admin_q, linh_vuc="hinh_su") is False
+    assert (
+        _should_penalize_criminal_noise(
+            "Uống rượu lái xe gây tai nạn làm chết người có đi tù không?", linh_vuc=""
+        )
+        is False
+    )
+    assert (
+        _should_penalize_criminal_noise(
+            "Một người dùng thủ đoạn gian dối chiếm đoạt 15 triệu đồng thì phạm tội gì?",
+            linh_vuc="",
+        )
+        is False
+    )
+
+    svc = RerankerService(Settings(reranker_provider="lexical"))
+    base_kwargs = dict(
+        dieu="Điều 7",
+        khoan="",
+        trang_thai="con_hieu_luc",
+        source_url="https://vbpl.vn",
+        rrf_score=0.03,
+        vector_score=0.75,
+        content=(
+            "[Văn bản | Điều 7] Phạt tiền đối với người điều khiển xe mô tô, xe gắn máy "
+            "trong máu hoặc hơi thở có nồng độ cồn, không mang theo giấy phép lái xe."
+        ),
+    )
+    crim = RetrievedChunkScore(
+        chunk_id="c_crim",
+        doc_id="d_crim",
+        so_hieu="135/VBHN-VPQH",
+        ten_van_ban="Bộ luật Hình sự",
+        linh_vuc="hinh_su",
+        bm25_score=60.0,
+        **base_kwargs,
+    )
+    traf = RetrievedChunkScore(
+        chunk_id="c_traf",
+        doc_id="d_traf",
+        so_hieu="168/2024/NĐ-CP",
+        ten_van_ban="Nghị định 168",
+        linh_vuc="giao_thong",
+        bm25_score=18.0,
+        **base_kwargs,
+    )
+
+    # BM25 không bị bão hòa ở ngưỡng 8.0 khi batch có max_bm25 = 60.0
+    s_low = svc._lexical_score(admin_q, traf, bm25_denom=60.0)
+    s_high = svc._lexical_score(admin_q, crim, bm25_denom=60.0)
+    assert s_high > s_low
+
+    # Với câu hỏi phạt hành chính thuần túy, chunk hinh_su bị giảm trọng số mềm xuống sau giao_thong
+    ranked_admin = asyncio.run(svc.rerank(admin_q, [crim, traf], top_k=2, linh_vuc=""))
+    assert ranked_admin[0].chunk_id == "c_traf"
+    assert ranked_admin[1].chunk_id == "c_crim"
+    assert ranked_admin[1].rerank_score < s_high
+
+    # Khi lọc rõ lĩnh vực hình sự hoặc có dấu hiệu tai nạn/chết người, không giảm điểm hình sự
+    ranked_crim = asyncio.run(
+        svc.rerank(
+            "Uống rượu lái xe gây tai nạn chết người có đi tù không?",
+            [crim, traf],
+            top_k=2,
+            linh_vuc="",
+        )
+    )
+    assert ranked_crim[0].chunk_id == "c_crim"
+
+
+def test_query_analyzer_inherits_vehicle_context_for_traffic_subqueries():
+    from app.rag.query_analyzer import QueryAnalyzer
+
+    analyzer = QueryAnalyzer(Settings(query_decompose_use_llm=False))
+    query = (
+        "Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và có nồng độ cồn "
+        "thì bị phạt sao, có bị giữ xe không?"
+    )
+    is_scenario, sub_queries = analyzer.analyze(query)
+    assert is_scenario is True
+
+    red_light_sqs = [sq for sq in sub_queries if "vượt đèn đỏ" in sq.lower()]
+    assert red_light_sqs
+    assert all("phạt" in sq.lower() for sq in red_light_sqs)
+
+    alcohol_sqs = [sq for sq in sub_queries if "nồng độ cồn" in sq.lower()]
+    assert alcohol_sqs
+    assert all("xe mô tô" in sq.lower() for sq in alcohol_sqs)
+
+    impound_sqs = [sq for sq in sub_queries if "giữ xe" in sq.lower() and "nồng độ cồn" not in sq.lower()]
+    assert impound_sqs
+    assert all("xe mô tô" not in sq.lower() for sq in impound_sqs)
+
+
+def test_pipeline_preserves_subquery_top1_and_bounds_crag_timeout(tmp_path: Path, monkeypatch):
+    import threading
+    import time as time_mod
+
+    settings = Settings(
+        sqlite_path=str(tmp_path / "crag_timeout.db"),
+        vector_backend="memory",
+        embedding_provider="local_hash",
+        reranker_provider="lexical",
+        llm_provider="mock",
+        crag_timeout_seconds=5.0,
+        enable_crag_default=True,
+    )
+    store = MetadataStore(settings.resolve_sqlite_path())
+    pipeline = LegalRAGPipeline(settings=settings, store=store)
+    pipeline.seed_sample_documents()
+
+    # 1. Xác nhận top-1 của mỗi sub-query độc lập (Điều 7, Điều 18, Điều 48) không bị cắt mất
+    resp = asyncio.run(
+        pipeline.answer(
+            ChatRequest(
+                query=(
+                    "Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và đo nồng độ cồn ra "
+                    "0,3 mg/lít khí thở thì bị phạt sao, có bị giữ xe không?"
+                ),
+                mode="hybrid",
+                top_k=5,
+                enable_crag=False,
+            ),
+            log=False,
+        )
+    )
+    assert resp.refused is False
+    articles = {c.dieu for c in resp.citations}
+    assert {"Điều 7", "Điều 18", "Điều 48"}.issubset(articles)
+
+    # 2. Xác nhận _run_crag_with_timeout bắt TimeoutError và trả về thông báo từ chối an toàn
+    release = threading.Event()
+
+    def slow_crag(query: str) -> tuple[bool, str]:
+        release.wait(timeout=12.0)
+        return True, "late"
+
+    monkeypatch.setattr(pipeline.llm, "generate_crag_answer", slow_crag)
+
+    async def _run_and_release():
+        t0 = time_mod.perf_counter()
+        ok_res, msg_res = await pipeline._run_crag_with_timeout("Câu hỏi ngoài phạm vi")
+        elapsed_res = time_mod.perf_counter() - t0
+        release.set()
+        return ok_res, msg_res, elapsed_res
+
+    ok_real, msg_real, elapsed = asyncio.run(_run_and_release())
+    assert ok_real is False
+    assert 6.5 <= elapsed < 9.0
+    assert "chưa có điều khoản đủ độ tin cậy" in msg_real
+
+
+def test_reranker_penalizes_conflicting_vehicle_type_in_traffic_queries():
+    from app.rag.reranker import RerankerService, _detect_exclusive_vehicle
+    from app.schemas import RetrievedChunkScore
+
+    moto_q = "Tôi đi xe máy vượt đèn đỏ và có nồng độ cồn thì bị phạt sao?"
+    mixed_q = "Tôi đi xe máy và xe ô tô có nồng độ cồn thì bị phạt sao?"
+    assert _detect_exclusive_vehicle(moto_q) == "moto"
+    assert _detect_exclusive_vehicle(mixed_q) == ""
+
+    svc = RerankerService(Settings(reranker_provider="lexical"))
+    common = dict(
+        doc_id="d_168",
+        so_hieu="168/2024/NĐ-CP",
+        ten_van_ban="Nghị định 168",
+        linh_vuc="giao_thong",
+        khoan="",
+        trang_thai="con_hieu_luc",
+        source_url="https://vbpl.vn",
+        rrf_score=0.03,
+        vector_score=0.72,
+    )
+    bike = RetrievedChunkScore(
+        chunk_id="c_bike",
+        dieu="Điều 9",
+        bm25_score=22.0,
+        content="[168/2024/NĐ-CP | Điều 9] Phạt tiền người điều khiển xe đạp, xe thô sơ trong máu hoặc hơi thở có nồng độ cồn.",
+        **common,
+    )
+    moto = RetrievedChunkScore(
+        chunk_id="c_moto",
+        dieu="Điều 7",
+        bm25_score=20.0,
+        content="[168/2024/NĐ-CP | Điều 7] Phạt tiền người điều khiển xe mô tô, xe gắn máy trong máu hoặc hơi thở có nồng độ cồn.",
+        **common,
+    )
+
+    ranked_moto = asyncio.run(svc.rerank(moto_q, [bike, moto], top_k=2))
+    assert ranked_moto[0].chunk_id == "c_moto"
+    assert ranked_moto[1].chunk_id == "c_bike"
+
+    # Khi hỏi cả xe máy và ô tô (đa phương tiện), không áp dụng hệ số phạt lệch xe
+    ranked_mixed = asyncio.run(svc.rerank(mixed_q, [bike, moto], top_k=2))
+    assert {x.chunk_id for x in ranked_mixed} == {"c_bike", "c_moto"}
+    bike_mixed_score = next(x.rerank_score for x in ranked_mixed if x.chunk_id == "c_bike")
+    bike_moto_score = next(x.rerank_score for x in ranked_moto if x.chunk_id == "c_bike")
+    assert bike_moto_score < bike_mixed_score

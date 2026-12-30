@@ -24,6 +24,147 @@ def _sigmoid(score: float) -> float:
     return 1.0 / (1.0 + math.exp(-clamped))
 
 
+_CRIMINAL_NOISE_PENALTY = 0.70
+
+_ADMIN_PENALTY_HINTS: tuple[str, ...] = (
+    "xử phạt hành chính",
+    "vi phạm hành chính",
+    "phạt hành chính",
+    "bị phạt sao",
+    "phạt bao nhiêu",
+    "mức phạt",
+    "trừ điểm",
+    "giữ xe",
+    "tạm giữ phương tiện",
+    "tước bằng",
+    "tước giấy phép",
+    "vượt đèn đỏ",
+    "vượt đèn vàng",
+    "quên bằng lái",
+    "quên mang bằng lái",
+    "không đội mũ bảo hiểm",
+    "đi ngược chiều",
+    "lấn làn",
+    "quá tốc độ",
+    "nồng độ cồn",
+    "không xi nhan",
+    "kẹp 3",
+)
+
+_CRIMINAL_INTENT_HINTS: tuple[str, ...] = (
+    "hình sự",
+    "bộ luật hình sự",
+    "phạm tội",
+    "tội ",
+    "tội danh",
+    "đi tù",
+    "ở tù",
+    "phạt tù",
+    "án treo",
+    "cải tạo không giam giữ",
+    "truy cứu",
+    "khởi tố",
+    "tai nạn",
+    "chết người",
+    "tử vong",
+    "thương tích",
+    "tổn hại sức khỏe",
+    "chiếm đoạt",
+    "lừa đảo",
+    "trộm cắp",
+    "cướp",
+    "đánh người",
+    "cố ý gây",
+    "giết người",
+    "ma túy",
+    "tham ô",
+    "hối lộ",
+    "hậu quả nghiêm trọng",
+)
+
+
+def _should_penalize_criminal_noise(
+    query: str, linh_vuc: str = "", context_query: str = ""
+) -> bool:
+    if linh_vuc == "hinh_su":
+        return False
+    combined = f" {normalize_text(query)} {normalize_text(context_query)} "
+    if any(h in combined for h in _CRIMINAL_INTENT_HINTS):
+        return False
+    return any(h in combined for h in _ADMIN_PENALTY_HINTS)
+
+
+def _apply_criminal_noise_penalty(
+    items: list[RetrievedChunkScore], penalize: bool
+) -> list[RetrievedChunkScore]:
+    if not penalize:
+        return items
+    adjusted = [
+        item.model_copy(
+            update={"rerank_score": round(item.rerank_score * _CRIMINAL_NOISE_PENALTY, 4)}
+        )
+        if item.linh_vuc == "hinh_su"
+        else item
+        for item in items
+    ]
+    adjusted.sort(key=lambda item: (item.rerank_score, item.rrf_score), reverse=True)
+    return adjusted
+
+
+_VEHICLE_MISMATCH_PENALTY = 0.80
+
+_VEHICLE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("moto", ("xe máy", "xe mô tô", "mô tô", "xe gắn máy", "xe tay ga")),
+    ("oto", ("xe ô tô", "ô tô", "xe hơi", "xe tải", "xe khách")),
+    ("dap", ("xe đạp", "xe đạp máy", "xe thô sơ")),
+)
+
+
+def _detect_exclusive_vehicle(query: str, context_query: str = "") -> str:
+    combined = f" {normalize_text(query)} {normalize_text(context_query)} "
+    matched = [
+        group_id
+        for group_id, markers in _VEHICLE_GROUPS
+        if any(m in combined for m in markers)
+    ]
+    return matched[0] if len(matched) == 1 else ""
+
+
+def _apply_vehicle_mismatch_penalty(
+    items: list[RetrievedChunkScore], exclusive_vehicle: str
+) -> list[RetrievedChunkScore]:
+    if not exclusive_vehicle:
+        return items
+    own_markers: tuple[str, ...] = ()
+    other_markers: list[str] = []
+    for group_id, markers in _VEHICLE_GROUPS:
+        if group_id == exclusive_vehicle:
+            own_markers = markers
+        else:
+            other_markers.extend(markers)
+
+    adjusted: list[RetrievedChunkScore] = []
+    for item in items:
+        if item.linh_vuc == "giao_thong":
+            first_line = (item.content or "").splitlines()[0] if item.content else ""
+            scope_text = (
+                first_line if first_line.startswith("[") and first_line.endswith("]") else item.content
+            )
+            norm_s = normalize_text(scope_text)
+            has_other = any(m in norm_s for m in other_markers)
+            has_own = any(m in norm_s for m in own_markers)
+            if has_other and not has_own:
+                adjusted.append(
+                    item.model_copy(
+                        update={"rerank_score": round(item.rerank_score * _VEHICLE_MISMATCH_PENALTY, 4)}
+                    )
+                )
+                continue
+        adjusted.append(item)
+    adjusted.sort(key=lambda item: (item.rerank_score, item.rrf_score), reverse=True)
+    return adjusted
+
+
 class RerankerService:
     """
     Xếp hạng lại ứng viên sau Hybrid Search:
@@ -60,7 +201,9 @@ class RerankerService:
             return [_sigmoid(s) for s in raw_scores]
         return raw_scores
 
-    def _lexical_score(self, query: str, item: RetrievedChunkScore) -> float:
+    def _lexical_score(
+        self, query: str, item: RetrievedChunkScore, bm25_denom: float = 8.0
+    ) -> float:
         q_tokens = tokenize_vietnamese(query, drop_stopwords=True)
         d_tokens = tokenize_vietnamese(item.content, drop_stopwords=True)
         if not q_tokens or not d_tokens:
@@ -93,7 +236,11 @@ class RerankerService:
         q_compounds = extract_legal_compounds(query)
         d_compounds = extract_legal_compounds(item.content)
         matched_compounds = q_compounds & d_compounds
-        compound_bonus = 0.08 if matched_compounds else 0.0
+        compound_bonus = (
+            (0.06 + 0.08 * (len(matched_compounds) / len(q_compounds)))
+            if (matched_compounds and q_compounds)
+            else 0.0
+        )
 
         # Thưởng nếu khớp chính xác mã số điều (ví dụ "Điều 7")
         q_articles = set(extract_article_refs(query))
@@ -104,8 +251,9 @@ class RerankerService:
         norm_q = normalize_text(query)
         doc_bonus = 0.12 if (item.so_hieu and normalize_text(item.so_hieu) in norm_q) else 0.0
 
-        # Chuẩn hóa điểm vector/bm25 thành tín hiệu phụ nhẹ
-        bm25_signal = min(item.bm25_score / 8.0, 1.0)
+        # Chuẩn hóa điểm vector/bm25 thành tín hiệu phụ nhẹ theo max của batch (tránh bão hòa trên kho lớn)
+        denom = max(8.0, float(bm25_denom))
+        bm25_signal = min(max(item.bm25_score, 0.0) / denom, 1.0)
         vec_signal = max(0.0, min(item.vector_score, 1.0))
 
         # Chỉ cộng tín hiệu nếu thực sự có khớp từ vựng chuyên biệt hoặc mã điều (giảm false positive câu ngoài phạm vi)
@@ -130,10 +278,23 @@ class RerankerService:
         return round(float(max(0.0, min(raw, 1.0))), 4)
 
     async def rerank(
-        self, query: str, candidates: list[RetrievedChunkScore], top_k: int = 5
+        self,
+        query: str,
+        candidates: list[RetrievedChunkScore],
+        top_k: int = 5,
+        *,
+        linh_vuc: str = "",
+        context_query: str = "",
     ) -> list[RetrievedChunkScore]:
         if not candidates:
             return []
+
+        penalize_criminal = _should_penalize_criminal_noise(
+            query, linh_vuc=linh_vuc, context_query=context_query
+        )
+        exclusive_vehicle = _detect_exclusive_vehicle(query, context_query)
+        has_post_adjust = penalize_criminal or bool(exclusive_vehicle)
+        req_top_n = len(candidates) if has_post_adjust else min(top_k, len(candidates))
 
         if self.provider == "jina" and self.settings.jina_api_key:
             try:
@@ -148,7 +309,7 @@ class RerankerService:
                             json={
                                 "model": self.settings.jina_rerank_model,
                                 "query": query,
-                                "top_n": min(top_k, len(candidates)),
+                                "top_n": req_top_n,
                                 "documents": [c.content for c in candidates],
                             },
                         )
@@ -168,7 +329,9 @@ class RerankerService:
                         update={"rerank_score": round(float(r["relevance_score"]), 4)}
                     )
                     reranked.append(item)
-                return reranked
+                reranked = _apply_criminal_noise_penalty(reranked, penalize_criminal)
+                reranked = _apply_vehicle_mismatch_penalty(reranked, exclusive_vehicle)
+                return reranked[:top_k]
             except Exception as exc:
                 logger.warning("Lỗi gọi Jina Rerank API (%s), fallback lexical.", exc)
 
@@ -186,7 +349,7 @@ class RerankerService:
                                 "model": self.settings.cohere_rerank_model,
                                 "query": query,
                                 "documents": [c.content for c in candidates],
-                                "top_n": min(top_k, len(candidates)),
+                                "top_n": req_top_n,
                             },
                         )
                         resp.raise_for_status()
@@ -207,6 +370,8 @@ class RerankerService:
                         )
                     )
                 reranked.sort(key=lambda item: (item.rerank_score, item.rrf_score), reverse=True)
+                reranked = _apply_criminal_noise_penalty(reranked, penalize_criminal)
+                reranked = _apply_vehicle_mismatch_penalty(reranked, exclusive_vehicle)
                 return reranked[:top_k]
             except Exception as exc:
                 logger.warning("Lỗi gọi Cohere Rerank API (%s), fallback lexical.", exc)
@@ -222,12 +387,20 @@ class RerankerService:
                         for c, s in zip(candidates, scores)
                     ]
                     scored.sort(key=lambda item: (item.rerank_score, item.rrf_score), reverse=True)
+                    scored = _apply_criminal_noise_penalty(scored, penalize_criminal)
+                    scored = _apply_vehicle_mismatch_penalty(scored, exclusive_vehicle)
                     return scored[:top_k]
             except Exception as exc:
                 logger.warning("Lỗi chạy local ONNX reranker (%s), fallback lexical.", exc)
 
+        bm25_denom = max(8.0, max((c.bm25_score for c in candidates), default=0.0))
         scored = [
-            c.model_copy(update={"rerank_score": self._lexical_score(query, c)}) for c in candidates
+            c.model_copy(
+                update={"rerank_score": self._lexical_score(query, c, bm25_denom=bm25_denom)}
+            )
+            for c in candidates
         ]
         scored.sort(key=lambda item: (item.rerank_score, item.rrf_score), reverse=True)
+        scored = _apply_criminal_noise_penalty(scored, penalize_criminal)
+        scored = _apply_vehicle_mismatch_penalty(scored, exclusive_vehicle)
         return scored[:top_k]

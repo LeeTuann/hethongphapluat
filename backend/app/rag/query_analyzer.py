@@ -20,7 +20,7 @@ COLLOQUIAL_TO_LEGAL: list[tuple[str, str]] = [
     ("không có bằng lái", "không có giấy phép lái xe"),
     ("bằng lái", "giấy phép lái xe"),
     ("giữ xe", "tạm giữ phương tiện vi phạm hành chính"),
-    ("xe máy", "xe mô tô xe gắn máy"),
+    ("xe máy", "xe mô tô"),
     ("ô tô", "xe ô tô và các loại xe tương tự xe ô tô"),
     ("uống rượu lái xe", "trong máu hoặc hơi thở có nồng độ cồn"),
     ("uống bia lái xe", "trong máu hoặc hơi thở có nồng độ cồn"),
@@ -94,6 +94,46 @@ MULTI_CLAUSE_MARKERS: tuple[str, ...] = (
     ";",
 )
 
+_VEHICLE_CONTEXT_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("xe máy", "xe mô tô", "mô tô", "xe gắn máy", "xe tay ga"), "xe mô tô"),
+    (("xe ô tô", "ô tô", "xe hơi", "xe tải", "xe khách"), "xe ô tô"),
+    (("xe đạp", "xe đạp máy", "xe thô sơ"), "xe đạp xe thô sơ"),
+)
+
+_PENALTY_QUERY_HINTS: tuple[str, ...] = (
+    "bị phạt",
+    "phạt sao",
+    "phạt bao nhiêu",
+    "mức phạt",
+    "xử phạt",
+    "xử lý sao",
+)
+
+_ALL_VEHICLE_MARKERS: tuple[str, ...] = tuple(
+    marker for markers, _ in _VEHICLE_CONTEXT_RULES for marker in markers
+)
+
+_VEHICLE_DEPENDENT_VIOLATION_HINTS: tuple[str, ...] = (
+    "nồng độ cồn",
+    "vượt đèn",
+    "đèn tín hiệu",
+    "quá tốc độ",
+    "tốc độ",
+    "ngược chiều",
+    "lấn làn",
+    "làn đường",
+    "mũ bảo hiểm",
+    "bằng lái",
+    "giấy phép lái xe",
+    "xi nhan",
+    "chuyển hướng",
+    "điện thoại",
+    "lạng lách",
+    "kẹp 3",
+    "quá số người",
+    "vượt ẩu",
+)
+
 
 def expand_legal_terms(text: str) -> str:
     norm = normalize_text(text)
@@ -122,8 +162,13 @@ class QueryAnalyzer:
             if api_keys:
                 try:
                     from google import genai
+                    from google.genai import types
 
-                    self._clients = [genai.Client(api_key=key) for key in api_keys]
+                    timeout_ms = int(max(5.0, float(settings.llm_timeout_seconds)) * 1000)
+                    http_opts = types.HttpOptions(timeout=timeout_ms)
+                    self._clients = [
+                        genai.Client(api_key=key, http_options=http_opts) for key in api_keys
+                    ]
                 except Exception as exc:
                     logger.warning("Không khởi tạo được Gemini client cho QueryAnalyzer: %s", exc)
 
@@ -191,6 +236,36 @@ class QueryAnalyzer:
                 else:
                     anchored.append(sq)
             sub_queries = anchored
+
+        # Kế thừa loại phương tiện duy nhất từ câu hỏi gốc cho các ý hành vi phụ thuộc phương tiện
+        matched_vehicle_anchors = [
+            anchor
+            for markers, anchor in _VEHICLE_CONTEXT_RULES
+            if any(m in full_norm for m in markers)
+        ]
+        if len(matched_vehicle_anchors) == 1:
+            vehicle_anchor = matched_vehicle_anchors[0]
+            enriched: list[str] = []
+            for sq in sub_queries:
+                sq_norm = normalize_text(sq)
+                has_vehicle = any(m in sq_norm for m in _ALL_VEHICLE_MARKERS)
+                needs_vehicle = any(h in sq_norm for h in _VEHICLE_DEPENDENT_VIOLATION_HINTS)
+                if needs_vehicle and not has_vehicle:
+                    enriched.append(f"{sq} {vehicle_anchor}")
+                else:
+                    enriched.append(sq)
+            sub_queries = enriched
+
+        if any(h in full_norm for h in _PENALTY_QUERY_HINTS):
+            with_penalty: list[str] = []
+            for sq in sub_queries:
+                sq_norm = normalize_text(sq)
+                needs_penalty = any(h in sq_norm for h in _VEHICLE_DEPENDENT_VIOLATION_HINTS)
+                if needs_penalty and "phạt" not in sq_norm and "tạm giữ" not in sq_norm:
+                    with_penalty.append(f"{sq} xử phạt phạt tiền")
+                else:
+                    with_penalty.append(sq)
+            sub_queries = with_penalty
 
         return sub_queries[:6]
 
