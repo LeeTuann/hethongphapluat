@@ -741,12 +741,12 @@ def test_six_legal_domains_api_and_catalog(tmp_path: Path, monkeypatch):
         dom_list = doms.json()
         assert len(dom_list) == 6
         expected_ids = {
-            "tai_nguyen_giao_thong",
             "dan_su",
             "hinh_su",
             "hanh_chinh",
-            "thuong_mai_kinh_te",
-            "quoc_te",
+            "kinh_te_lao_dong",
+            "dat_dai_moi_truong",
+            "giao_thong",
         }
         assert {d["domain_id"] for d in dom_list} == expected_ids
 
@@ -819,14 +819,14 @@ def test_domain_filter_isolates_retrieval_by_linh_vuc(tmp_path: Path):
             ChatRequest(
                 query="Thủ tục ly hôn đơn phương tại Tòa án?",
                 mode="hybrid",
-                linh_vuc="tai_nguyen_giao_thong",
+                linh_vuc="giao_thong",
                 only_effective=True,
                 top_k=5,
             ),
             log=False,
         )
     )
-    assert all(c.linh_vuc == "tai_nguyen_giao_thong" for c in resp_traffic.citations)
+    assert all(c.linh_vuc == "giao_thong" for c in resp_traffic.citations)
     assert all(c.so_hieu != "52/2014/QH13" for c in resp_traffic.citations)
 
 
@@ -910,7 +910,7 @@ def test_labor_law_scenario_refused_against_traffic_corpus_and_answered_when_loa
             doc_id=chunk.doc_id,
             so_hieu="168/2024/NĐ-CP",
             ten_van_ban="NĐ 168/2024/NĐ-CP",
-            linh_vuc="tai_nguyen_giao_thong",
+            linh_vuc="giao_thong",
             dieu=chunk.dieu,
             khoan=chunk.khoan,
             trang_thai="con_hieu_luc",
@@ -939,7 +939,7 @@ def test_labor_law_scenario_refused_against_traffic_corpus_and_answered_when_loa
         so_hieu="18/VBHN-VPQH",
         ten_van_ban="Bộ luật Lao động (Văn bản hợp nhất 2026)",
         loai_van_ban="Văn bản hợp nhất",
-        linh_vuc="thuong_mai_kinh_te",
+        linh_vuc="kinh_te_lao_dong",
         trang_thai="con_hieu_luc",
         source_url="https://congbao.chinhphu.vn",
     )
@@ -1049,7 +1049,7 @@ def test_parent_child_context_expansion_enriches_child_khoan_with_sibling_contex
     meta = DocumentCreateMeta(
         so_hieu="999/2026/NĐ-CP",
         ten_van_ban="Nghị định kiểm thử Parent-Child",
-        linh_vuc="tai_nguyen_giao_thong",
+        linh_vuc="giao_thong",
         trang_thai="con_hieu_luc",
         source_url="https://congbao.chinhphu.vn",
     )
@@ -1240,7 +1240,7 @@ def test_qdrant_retriever_recreates_collection_on_dim_mismatch_and_syncs(
         strategy="structure",
         so_hieu="168/2024/NĐ-CP",
         ten_van_ban="NĐ 168",
-        linh_vuc="tai_nguyen_giao_thong",
+        linh_vuc="giao_thong",
         dieu="Điều 7",
         trang_thai="con_hieu_luc",
         source_url="https://vbpl.vn",
@@ -1434,11 +1434,11 @@ def test_vectorized_memory_search_and_o1_article_siblings(tmp_path: Path):
 
     # Tìm kiếm vectorized khớp mask only_effective và linh_vuc
     q_vec = np.asarray(pipeline.embedder.embed_query("vượt đèn đỏ xe máy"), dtype=np.float32)
-    hits_eff = retriever._vector_search_with_vec(q_vec, "structure", True, 5, "tai_nguyen_giao_thong")
+    hits_eff = retriever._vector_search_with_vec(q_vec, "structure", True, 5, "giao_thong")
     assert hits_eff
     assert all(
         retriever._chunks["structure"][cid].trang_thai == "con_hieu_luc"
-        and retriever._chunks["structure"][cid].linh_vuc == "tai_nguyen_giao_thong"
+        and retriever._chunks["structure"][cid].linh_vuc == "giao_thong"
         for cid, _ in hits_eff
     )
 
@@ -1446,7 +1446,7 @@ def test_vectorized_memory_search_and_o1_article_siblings(tmp_path: Path):
     doc_168 = pipeline.store.find_document_by_so_hieu("168/2024/NĐ-CP")
     assert doc_168 is not None
     pipeline.update_status(doc_168.doc_id, "het_hieu_luc")
-    hits_after = retriever._vector_search_with_vec(q_vec, "structure", True, 5, "tai_nguyen_giao_thong")
+    hits_after = retriever._vector_search_with_vec(q_vec, "structure", True, 5, "giao_thong")
     assert hits_after == []
 
 
@@ -1490,3 +1490,38 @@ def test_pipeline_honors_settings_defaults_for_top_k_and_crag(tmp_path: Path, mo
         )
     )
     assert len(resp_naive.retrieved_chunks) <= 2
+
+
+def test_store_migrates_legacy_domain_ids_and_splits_catalog_laws(tmp_path: Path):
+    import sqlite3
+
+    db_path = tmp_path / "legacy_domains.db"
+    store = MetadataStore(db_path)
+    # Giả lập dữ liệu cũ dùng 3 mã lĩnh vực trước đây
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.executemany(
+            """
+            INSERT INTO documents (doc_id, so_hieu, ten_van_ban, loai_van_ban, linh_vuc, created_at)
+            VALUES (?, ?, ?, ?, ?, '2026-01-01T00:00:00+00:00')
+            """,
+            [
+                ("d_gt", "168/2024/NĐ-CP", "NĐ 168", "Nghị định", "tai_nguyen_giao_thong"),
+                ("d_ldd", "44/VBHN-VPQH", "Luật Đất đai", "Văn bản hợp nhất", "tai_nguyen_giao_thong"),
+                ("d_blld", "18/VBHN-VPQH", "Bộ luật Lao động", "Văn bản hợp nhất", "thuong_mai_kinh_te"),
+                ("d_xnc", "62/VBHN-VPQH", "Luật Xuất nhập cảnh", "Văn bản hợp nhất", "quoc_te"),
+                ("d_custom", "99/2025/TT-BTC", "Thông tư mẫu", "Thông tư", "thuong_mai_kinh_te"),
+            ],
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    # Khởi tạo lại store -> tự động migrate theo catalog trước rồi mới chạy legacy aliases
+    migrated = MetadataStore(db_path)
+    docs = {d.so_hieu: d.linh_vuc for d in migrated.list_documents()}
+    assert docs["168/2024/NĐ-CP"] == "giao_thong"
+    assert docs["44/VBHN-VPQH"] == "dat_dai_moi_truong"
+    assert docs["18/VBHN-VPQH"] == "kinh_te_lao_dong"
+    assert docs["62/VBHN-VPQH"] == "hanh_chinh"
+    assert docs["99/2025/TT-BTC"] == "kinh_te_lao_dong"

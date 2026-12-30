@@ -37,7 +37,7 @@ def _make_six_domain_pipeline(tmp_path: Path) -> LegalRAGPipeline:
             "44/VBHN-VPQH",
             "Luật Đất đai (Văn bản hợp nhất 2026)",
             "Văn bản hợp nhất",
-            "tai_nguyen_giao_thong",
+            "dat_dai_moi_truong",
             "ldd_44.txt",
             "Chương III\nQUYỀN VÀ NGHĨA VỤ CỦA NGƯỜI SỬ DỤNG ĐẤT\n\n"
             "Điều 45. Điều kiện thực hiện quyền chuyển nhượng quyền sử dụng đất\n"
@@ -114,7 +114,7 @@ def _make_six_domain_pipeline(tmp_path: Path) -> LegalRAGPipeline:
             "18/VBHN-VPQH",
             "Bộ luật Lao động (Văn bản hợp nhất 2026)",
             "Văn bản hợp nhất",
-            "thuong_mai_kinh_te",
+            "kinh_te_lao_dong",
             "blld_18.txt",
             "Chương III\nHỢP ĐỒNG LAO ĐỘNG\n\n"
             "Điều 17. Hành vi người sử dụng lao động không được làm khi giao kết, thực hiện hợp đồng lao động\n"
@@ -128,7 +128,7 @@ def _make_six_domain_pipeline(tmp_path: Path) -> LegalRAGPipeline:
             "108/2025/QH15",
             "Luật Quản lý thuế 2025",
             "Luật",
-            "thuong_mai_kinh_te",
+            "kinh_te_lao_dong",
             "qlt_108.txt",
             "Chương IV\nKHAI THUẾ, TÍNH THUẾ\n\n"
             "Điều 42. Kê khai thuế đối với hoạt động thương mại điện tử\n"
@@ -139,7 +139,7 @@ def _make_six_domain_pipeline(tmp_path: Path) -> LegalRAGPipeline:
             "62/VBHN-VPQH",
             "Luật Nhập cảnh, xuất cảnh, quá cảnh, cư trú của người nước ngoài tại Việt Nam",
             "Văn bản hợp nhất",
-            "quoc_te",
+            "hanh_chinh",
             "xnc_62.txt",
             "Chương II\nTHỊ THỰC VÀ TẠM TRÚ\n\n"
             "Điều 19. Gia hạn thị thực cho người nước ngoài\n"
@@ -246,13 +246,13 @@ def test_effective_status_toggle_includes_expired_when_disabled(tmp_path: Path):
     [
         (
             "Điều kiện chuyển nhượng quyền sử dụng đất sang tên sổ đỏ gồm những gì?",
-            "tai_nguyen_giao_thong",
+            "dat_dai_moi_truong",
             "44/VBHN-VPQH",
             "Điều 45",
         ),
         (
             "Tách thửa đất cần bảo đảm điều kiện lối đi và diện tích tối thiểu thế nào?",
-            "tai_nguyen_giao_thong",
+            "dat_dai_moi_truong",
             "44/VBHN-VPQH",
             "Điều 220",
         ),
@@ -294,25 +294,25 @@ def test_effective_status_toggle_includes_expired_when_disabled(tmp_path: Path):
         ),
         (
             'Công ty X đơn phương chấm dứt hợp đồng lao động không xác định thời hạn với lý do "không phù hợp văn hóa công ty" mà chỉ báo trước 3 ngày?',
-            "thuong_mai_kinh_te",
+            "kinh_te_lao_dong",
             "18/VBHN-VPQH",
             "Điều 36",
         ),
         (
             "Bán hàng online trên sàn thương mại điện tử có phải kê khai thuế giá trị gia tăng không?",
-            "thuong_mai_kinh_te",
+            "kinh_te_lao_dong",
             "108/2025/QH15",
             "Điều 42",
         ),
         (
             "Thủ tục gia hạn thị thực visa cho người nước ngoài đang tạm trú tại Việt Nam?",
-            "quoc_te",
+            "hanh_chinh",
             "62/VBHN-VPQH",
             "Điều 19",
         ),
         (
             "Người nước ngoài cư trú quá thời hạn thị thực tạm trú có bị trục xuất không?",
-            "quoc_te",
+            "hanh_chinh",
             "62/VBHN-VPQH",
             "Điều 44",
         ),
@@ -377,12 +377,12 @@ def test_golden_scenarios_dataset_schema_is_valid():
         "out_of_scope",
     }
     valid_domains = {
-        "tai_nguyen_giao_thong",
         "dan_su",
         "hinh_su",
         "hanh_chinh",
-        "thuong_mai_kinh_te",
-        "quoc_te",
+        "kinh_te_lao_dong",
+        "dat_dai_moi_truong",
+        "giao_thong",
         "",
     }
     for item in data:

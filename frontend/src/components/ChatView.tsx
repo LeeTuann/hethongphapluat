@@ -15,22 +15,22 @@ import { MarkdownText } from './MarkdownText';
 const SAMPLE_PROMPTS = [
   {
     label: 'Giao thông (trực tiếp)',
-    domain: 'tai_nguyen_giao_thong',
+    domain: 'giao_thong',
     text: 'Theo Điều 7, hành vi vượt đèn đỏ khi đi xe mô tô bị phạt bao nhiêu tiền?',
   },
   {
     label: 'Giao thông (3 hành vi)',
-    domain: 'tai_nguyen_giao_thong',
+    domain: 'giao_thong',
     text: 'Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và đo nồng độ cồn ra 0,3 mg/lít khí thở thì bị phạt sao, có bị giữ xe không?',
   },
   {
     label: 'Giao thông (5 hành vi)',
-    domain: 'tai_nguyen_giao_thong',
+    domain: 'giao_thong',
     text: 'Tôi đi xe máy không đội mũ bảo hiểm, vượt đèn đỏ, đi ngược chiều, quên mang bằng lái và uống rượu lái xe nồng độ cồn 0,3 mg/lít khí thở, sau đó có bị giữ xe không?',
   },
   {
     label: 'Đất đai (sang tên sổ đỏ)',
-    domain: 'tai_nguyen_giao_thong',
+    domain: 'dat_dai_moi_truong',
     text: 'Gia đình tôi muốn vừa tách sổ đỏ thành 2 thửa vừa sang tên sổ đỏ cho con trai khi đất không có tranh chấp thì cần những điều kiện nào?',
   },
   {
@@ -55,12 +55,12 @@ const SAMPLE_PROMPTS = [
   },
   {
     label: 'Lao động (báo trước 3 ngày)',
-    domain: 'thuong_mai_kinh_te',
+    domain: 'kinh_te_lao_dong',
     text: 'Công ty X đơn phương chấm dứt hợp đồng lao động không xác định thời hạn với chị B với lý do “không phù hợp văn hóa công ty” mà không có căn cứ đánh giá mức độ hoàn thành công việc theo quy chế, đồng thời chỉ báo trước cho chị B đúng 3 ngày.',
   },
   {
-    label: 'Quốc tế (quá hạn visa)',
-    domain: 'quoc_te',
+    label: 'Hành chính (quá hạn visa)',
+    domain: 'hanh_chinh',
     text: 'Người nước ngoài cư trú quá thời hạn thị thực (visa) tạm trú tại Việt Nam có bị xử phạt và trục xuất không?',
   },
   {

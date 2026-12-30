@@ -33,7 +33,7 @@ import {
   TrangThaiHieuLuc,
 } from '../types';
 
-const DEFAULT_DOMAIN_ID = 'tai_nguyen_giao_thong';
+const DEFAULT_DOMAIN_ID = 'giao_thong';
 
 interface DocumentsViewProps {
   documents: DocumentInfo[];
@@ -135,7 +135,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
       await onRefresh();
       await refreshCatalog();
       setMessage(
-        `Đã nạp thành công ${seeded.length} văn bản toàn văn nhóm Tài nguyên và Giao thông từ Công báo Chính phủ (36/2024, 168/2024, 238/2026, 151/2024 và 100/2019 hết hiệu lực).`
+        `Đã nạp thành công ${seeded.length} văn bản toàn văn nhóm Giao thông vận tải từ Công báo Chính phủ (36/2024, 168/2024, 238/2026, 151/2024 và 100/2019 hết hiệu lực).`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lỗi nạp bộ văn bản pháp luật thực tế.');

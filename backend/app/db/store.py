@@ -10,6 +10,7 @@ from app.rag.domains import (
     DEFAULT_DOMAIN_ID,
     LEGAL_DOMAINS,
     LEGACY_DOMAIN_ALIASES,
+    OFFICIAL_LAW_CATALOG,
     normalize_domain_id,
 )
 from app.schemas import ChunkItem, DocumentCreateMeta, DocumentInfo, LegalDomainInfo, TrangThaiHieuLuc
@@ -83,7 +84,7 @@ class MetadataStore:
                     so_hieu TEXT NOT NULL UNIQUE,
                     ten_van_ban TEXT NOT NULL,
                     loai_van_ban TEXT NOT NULL DEFAULT 'Nghị định',
-                    linh_vuc TEXT NOT NULL DEFAULT 'tai_nguyen_giao_thong',
+                    linh_vuc TEXT NOT NULL DEFAULT 'giao_thong',
                     ngay_ban_hanh TEXT NOT NULL DEFAULT '',
                     ngay_hieu_luc TEXT NOT NULL DEFAULT '',
                     trang_thai TEXT NOT NULL DEFAULT 'con_hieu_luc',
@@ -171,7 +172,15 @@ class MetadataStore:
                 [d.domain_id for d in LEGAL_DOMAINS],
             )
 
-            # Chuẩn hóa tự động các mã lĩnh vực cũ (giao_thong -> tai_nguyen_giao_thong, dan_su_gia_dinh -> dan_su...)
+            # Đồng bộ chính xác lĩnh vực theo catalog chính thức trước khi chạy alias cũ
+            # để tách đúng Đất đai/Môi trường -> dat_dai_moi_truong, Xuất nhập cảnh/ĐƯQT -> hanh_chinh.
+            for spec in OFFICIAL_LAW_CATALOG:
+                conn.execute(
+                    "UPDATE documents SET linh_vuc = ? WHERE upper(so_hieu) = ?",
+                    (spec.domain_id, spec.so_hieu.strip().upper()),
+                )
+
+            # Chuẩn hóa tự động các mã lĩnh vực cũ còn lại (tai_nguyen_giao_thong -> giao_thong...)
             for legacy_key, target_id in LEGACY_DOMAIN_ALIASES.items():
                 conn.execute(
                     "UPDATE documents SET linh_vuc = ? WHERE lower(linh_vuc) = ?",

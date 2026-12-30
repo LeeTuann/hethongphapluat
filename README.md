@@ -195,14 +195,14 @@ Do RTX 3050 Ti có **4GB VRAM**, không nên nạp đồng thời cả `BAAI/bge
 ## 7. 6 Nhóm pháp luật Demo, Dữ liệu thật và Thực nghiệm Ablation Study
 
 ### 6 Nhóm pháp luật Việt Nam cho bản Demo
-| Mã `linh_vuc` | Nhóm luật | Văn bản tiêu biểu | Phạm vi điều chỉnh |
+| Mã `linh_vuc` | Nhóm luật | Lĩnh vực / Chủ đề bao gồm | Phạm vi điều chỉnh |
 | :--- | :--- | :--- | :--- |
-| `tai_nguyen_giao_thong` | **Luật Tài nguyên và Giao thông** | Luật Đất đai, Luật Bảo vệ môi trường, Luật TTATGT đường bộ, Luật Đường bộ | Quản lý đất đai, tài nguyên thiên nhiên, môi trường và hoạt động giao thông |
-| `dan_su` | **Luật Dân sự** | Bộ luật Dân sự, Luật Hôn nhân và Gia đình | Quyền sở hữu, hợp đồng, thừa kế, bồi thường thiệt hại, kết hôn và ly hôn |
-| `hinh_su` | **Luật Hình sự** | Bộ luật Hình sự | Tội phạm và hình phạt đối với các hành vi nguy hiểm cho xã hội |
-| `hanh_chinh` | **Luật Hành chính** | Luật Xử lý vi phạm hành chính, Luật Tố tụng hành chính | Quản lý hành chính nhà nước, xử lý vi phạm hành chính và khiếu kiện hành chính |
-| `thuong_mai_kinh_te` | **Luật Thương mại (Kinh tế)** | Luật Doanh nghiệp, Luật Đầu tư, Luật Quản lý thuế, Bộ luật Lao động | Hoạt động kinh doanh, doanh nghiệp, thương mại, đầu tư, thuế và lao động |
-| `quoc_te` | **Luật Quốc tế** | Công pháp quốc tế, Tư pháp quốc tế, Luật Xuất cảnh, nhập cảnh | Quan hệ với quốc gia/tổ chức quốc tế và quan hệ dân sự có yếu tố nước ngoài |
+| `dan_su` | **Dân sự** | Dân sự, Hôn nhân và Gia đình | Quyền sở hữu, hợp đồng, thừa kế, bồi thường thiệt hại, kết hôn và ly hôn |
+| `hinh_su` | **Hình sự** | Tội phạm, hình phạt, trách nhiệm hình sự | Quy định về tội phạm, hình phạt và trách nhiệm hình sự đối với hành vi nguy hiểm cho xã hội |
+| `hanh_chinh` | **Hành chính** | Xử lý VPHC, Tố tụng hành chính, Xuất nhập cảnh, Điều ước quốc tế | Quản lý hành chính nhà nước, xử lý vi phạm hành chính, khiếu kiện hành chính, xuất nhập cảnh và điều ước quốc tế |
+| `kinh_te_lao_dong` | **Kinh tế và Lao động** | Doanh nghiệp, Thương mại, Thuế, Đầu tư, Lao động | Hoạt động doanh nghiệp, đầu tư, thương mại, thuế và quan hệ lao động |
+| `dat_dai_moi_truong` | **Đất đai và Môi trường** | Đất đai, Tài nguyên, Bảo vệ môi trường | Quản lý, sử dụng đất đai, tài nguyên thiên nhiên và bảo vệ môi trường |
+| `giao_thong` | **Giao thông vận tải** | Giao thông đường bộ, An toàn giao thông, Vận tải | Quản lý kết cấu hạ tầng đường bộ, trật tự an toàn giao thông và xử phạt vi phạm giao thông |
 
 > Trên tab **Quản trị Văn bản**, hệ thống hiển thị sẵn 6 thẻ lọc (2 hàng × 3 cột) kèm khung **Kho văn bản chính thống từ Công báo Chính phủ (1-click tải và đánh chỉ mục)** gồm **19 văn bản mới nhất / Văn bản hợp nhất (VBHN 2025-2026)** đang có hiệu lực thực tế cho cả 6 nhóm.
 

@@ -91,17 +91,17 @@ function ResultColumn({ title, subtitle, data, accent }: {
 const COMPARE_PRESETS = [
   {
     label: 'Giao thông 3 hành vi',
-    domain: 'tai_nguyen_giao_thong',
+    domain: 'giao_thong',
     text: 'Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và đo nồng độ cồn ra 0,3 mg/lít khí thở thì bị phạt sao, có bị giữ xe không?',
   },
   {
     label: 'Lọc luật mới vs cũ',
-    domain: 'tai_nguyen_giao_thong',
+    domain: 'giao_thong',
     text: 'Mức phạt mới hiện hành đối với xe máy vượt đèn đỏ là bao nhiêu, có trừ điểm giấy phép lái xe không?',
   },
   {
     label: 'Lao động (báo trước 3 ngày)',
-    domain: 'thuong_mai_kinh_te',
+    domain: 'kinh_te_lao_dong',
     text: 'Công ty X đơn phương chấm dứt hợp đồng lao động không xác định thời hạn với chị B với lý do “không phù hợp văn hóa công ty” mà không có căn cứ đánh giá mức độ hoàn thành công việc theo quy chế, đồng thời chỉ báo trước cho chị B đúng 3 ngày.',
   },
   {

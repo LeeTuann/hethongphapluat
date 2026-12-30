@@ -142,7 +142,7 @@ async def upload_document(
     so_hieu: str = Form(...),
     ten_van_ban: str = Form(...),
     loai_van_ban: str = Form("Nghị định"),
-    linh_vuc: str = Form("tai_nguyen_giao_thong"),
+    linh_vuc: str = Form("giao_thong"),
     ngay_ban_hanh: str = Form(""),
     ngay_hieu_luc: str = Form(""),
     trang_thai: TrangThaiHieuLuc = Form("con_hieu_luc"),
