@@ -3,6 +3,7 @@ import { Check, Loader2 } from 'lucide-react';
 import { runCompare } from '../api';
 import { ChatResponse, CompareResponse, LegalDomainInfo } from '../types';
 import { MarkdownText } from './MarkdownText';
+import { PageHeader } from './PageHeader';
 
 function ResultColumn({
   title,
@@ -184,21 +185,15 @@ export function CompareView({ domains }: { domains: LegalDomainInfo[] }) {
   }
 
   return (
-    <div className="space-y-5">
-      <div>
-        <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-brass">
-          Mục 04 · Thực nghiệm đối chứng
-        </div>
-        <h1 className="mt-1 font-serif text-2xl font-bold leading-tight tracking-tight text-ink sm:text-[32px]">
-          Đối chiếu Naive RAG và Hybrid RAG
-        </h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Bảng so sánh kết quả truy xuất, điểm xếp hạng BM25 / Vector / RRF / Rerank phục vụ đánh
-          giá trước hội đồng.
-        </p>
-      </div>
+    <div className="flex flex-1 flex-col">
+      <PageHeader
+        eyebrow="MỤC 04 · THỰC NGHIỆM ĐỐI CHỨNG"
+        title="Đối chiếu Naive RAG và Hybrid RAG"
+        description="Bảng so sánh kết quả truy xuất, điểm xếp hạng BM25 / Vector / RRF / Rerank phục vụ đánh giá trước hội đồng."
+      />
 
-      <section className="rounded-[5px] border border-line bg-surface p-4">
+      <div className="mx-auto w-full max-w-[1440px] flex-1 space-y-5 px-3.5 py-5 sm:px-6 sm:py-6 lg:px-10 xl:px-12">
+      <section className="rounded-[12px] border border-line bg-surface p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-stretch">
           <textarea
             rows={2}
@@ -300,6 +295,7 @@ export function CompareView({ domains }: { domains: LegalDomainInfo[] }) {
           />
         </div>
       )}
+      </div>
     </div>
   );
 }
