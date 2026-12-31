@@ -5,11 +5,12 @@ import { AnalyzeView } from './components/AnalyzeView';
 import { ChatView } from './components/ChatView';
 import { CompareView } from './components/CompareView';
 import { DocumentsView } from './components/DocumentsView';
+import { EvalDashboardView } from './components/EvalDashboardView';
 import { HomeView } from './components/HomeView';
 import { SearchView } from './components/SearchView';
 import { DocumentInfo, HealthInfo, LegalDomainInfo } from './types';
 
-export type TabKey = 'home' | 'search' | 'analyze' | 'chat' | 'compare' | 'documents';
+export type TabKey = 'home' | 'search' | 'analyze' | 'chat' | 'compare' | 'eval' | 'documents';
 
 interface NavIntent {
   query?: string;
@@ -87,6 +88,7 @@ export default function App() {
     { key: 'analyze', label: 'Phân tích tình huống' },
     { key: 'chat', label: 'Hỏi đáp' },
     { key: 'compare', label: 'Đối chứng kỹ thuật' },
+    { key: 'eval', label: 'Đánh giá' },
   ];
 
   const docCount = health?.document_count ?? documents.length;
@@ -116,7 +118,7 @@ export default function App() {
             </div>
           </button>
 
-          <nav className="hidden h-full items-center gap-6 xl:flex xl:gap-7">
+          <nav className="hidden h-full items-center gap-5 xl:flex xl:gap-6">
             {navItems.map(({ key, label }) => {
               const active = tab === key;
               return (
@@ -257,6 +259,12 @@ export default function App() {
         {tab === 'compare' && (
           <main className="mx-auto w-full max-w-[1360px] flex-1 px-3.5 py-5 sm:px-6 sm:py-7 lg:px-10 xl:px-12">
             <CompareView domains={domains} />
+          </main>
+        )}
+
+        {tab === 'eval' && (
+          <main className="mx-auto w-full max-w-[1360px] flex-1 px-3.5 py-5 sm:px-6 sm:py-7 lg:px-10 xl:px-12">
+            <EvalDashboardView />
           </main>
         )}
 
