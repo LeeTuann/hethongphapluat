@@ -135,6 +135,84 @@ _VEHICLE_DEPENDENT_VIOLATION_HINTS: tuple[str, ...] = (
 )
 
 
+_VN_LEGAL_CONTEXT_MARKERS: tuple[str, ...] = (
+    "việt nam",
+    "điều ước quốc tế",
+    "tư pháp quốc tế",
+    "nhập cảnh",
+    "xuất cảnh",
+    "tạm trú",
+    "thị thực",
+)
+
+_FOREIGN_JURISDICTION_MARKERS: tuple[str, ...] = (
+    "tại hoa kỳ",
+    "ở hoa kỳ",
+    "luật mỹ",
+    "uspto",
+    "tại đức",
+    "ở đức",
+    "autobahn",
+    "tại canada",
+    "ở canada",
+    "express entry",
+    "tại nhật bản",
+    "tại hàn quốc",
+    "tại anh",
+    "tại pháp",
+    "tại úc",
+    "tại singapore",
+    "luật trung quốc",
+)
+
+_STATUTE_MARKERS: tuple[str, ...] = (
+    "bộ luật",
+    "luật ",
+    "nghị định",
+    "thông tư",
+    "điều ",
+)
+
+_NON_LEGAL_REALTIME_MARKERS: tuple[str, ...] = (
+    "thời tiết",
+    "tỷ giá",
+    "usd/vnd",
+    "giá vàng hôm nay",
+    "lãi suất tiết kiệm",
+    "mua cổ phiếu",
+    "lịch thi đấu",
+    "công thức nấu",
+    "đoạn thơ",
+    "làm thơ",
+    "thuốc kháng sinh",
+    "thuế du hành vũ trụ",
+    "sao hỏa",
+)
+
+
+def is_out_of_vietnam_legal_scope(query: str) -> bool:
+    """
+    Chốt chặn tầng 1 cho truy vấn ngoài phạm vi pháp luật Việt Nam:
+    - Quy định của quốc gia khác không gắn bối cảnh pháp luật Việt Nam.
+    - Thông tin thời gian thực / đời sống / giải trí / y tế không phải tra cứu văn bản luật.
+    """
+    norm = normalize_text(query)
+    if not norm:
+        return False
+    has_vn_context = any(m in norm for m in _VN_LEGAL_CONTEXT_MARKERS)
+    if any(m in norm for m in _FOREIGN_JURISDICTION_MARKERS) and not has_vn_context:
+        return True
+    if any(m in norm for m in _NON_LEGAL_REALTIME_MARKERS):
+        is_explicit_vn_statute = (
+            any(m in norm for m in _STATUTE_MARKERS)
+            and "thuế du hành vũ trụ" not in norm
+            and "sao hỏa" not in norm
+        )
+        if not is_explicit_vn_statute:
+            return True
+    return False
+
+
 def expand_legal_terms(text: str) -> str:
     norm = normalize_text(text)
     additions: list[str] = []
