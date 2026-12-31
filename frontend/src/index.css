@@ -4,4 +4,10 @@
 
 body {
   font-family: Inter, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  background-color: #f7f8f3;
+  color: #19191c;
+}
+
+.font-serif-legal {
+  font-family: 'Noto Serif', Georgia, serif;
 }

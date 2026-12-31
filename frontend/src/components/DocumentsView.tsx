@@ -1,5 +1,5 @@
-import { FormEvent, useState } from 'react';
-import { Database, Eye, Loader2, Trash2, UploadCloud } from 'lucide-react';
+import { useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import {
   deleteDocument,
   fetchDocumentChunks,
@@ -7,19 +7,22 @@ import {
   updateDocumentStatus,
   uploadDocument,
 } from '../api';
+import { LEGAL_DOMAINS, STATUS_BADGE_MAP } from '../constants/legalCatalog';
 import { ChunkItem, DocumentInfo, TrangThaiHieuLuc } from '../types';
+import { PageHeader } from './PageHeader';
 
 interface DocumentsViewProps {
   documents: DocumentInfo[];
   onRefresh: () => Promise<void>;
+  onGoToLibrary: () => void;
 }
 
-export function DocumentsView({ documents, onRefresh }: DocumentsViewProps) {
-  const [seeding, setSeeding] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
-
+export function DocumentsView({
+  documents,
+  onRefresh,
+  onGoToLibrary,
+}: DocumentsViewProps) {
+  const [showUpload, setShowUpload] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [soHieu, setSoHieu] = useState('');
   const [tenVanBan, setTenVanBan] = useState('');
@@ -28,348 +31,388 @@ export function DocumentsView({ documents, onRefresh }: DocumentsViewProps) {
   const [trangThai, setTrangThai] = useState<TrangThaiHieuLuc>('con_hieu_luc');
   const [sourceUrl, setSourceUrl] = useState('https://vbpl.vn');
 
-  const [inspectDoc, setInspectDoc] = useState<DocumentInfo | null>(null);
-  const [inspectStrategy, setInspectStrategy] = useState<'structure' | 'fixed'>('structure');
-  const [chunks, setChunks] = useState<ChunkItem[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
 
-  async function handleSeed() {
-    setSeeding(true);
+  const [previewDoc, setPreviewDoc] = useState<DocumentInfo | null>(null);
+  const [chunkStrategy, setChunkStrategy] = useState<'structure' | 'fixed'>('structure');
+  const [chunks, setChunks] = useState<ChunkItem[]>([]);
+  const [loadingChunks, setLoadingChunks] = useState(false);
+
+  async function handleSeedSample() {
+    setBusy(true);
+    setNotice('');
     setError('');
-    setMessage('');
     try {
       const seeded = await seedSampleDocuments();
       await onRefresh();
-      setMessage(`Đã nạp thành công ${seeded.length} văn bản mẫu (168/2024 còn hiệu lực & 100/2019 hết hiệu lực).`);
+      setNotice(`Đã nạp thành công ${seeded.length} văn bản mẫu (168/2024 & 100/2019).`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lỗi nạp dữ liệu mẫu.');
     } finally {
-      setSeeding(false);
+      setBusy(false);
     }
   }
 
-  async function handleUpload(e: FormEvent) {
+  async function handleUpload(e: React.FormEvent) {
     e.preventDefault();
     if (!file || !soHieu.trim() || !tenVanBan.trim()) {
       setError('Vui lòng chọn file và nhập đầy đủ Số hiệu, Tên văn bản.');
       return;
     }
-    setUploading(true);
+    setBusy(true);
+    setNotice('');
     setError('');
-    setMessage('');
     try {
-      const fd = new FormData();
-      fd.append('file', file);
-      fd.append('so_hieu', soHieu.trim());
-      fd.append('ten_van_ban', tenVanBan.trim());
-      fd.append('loai_van_ban', loaiVanBan);
-      fd.append('linh_vuc', linhVuc);
-      fd.append('trang_thai', trangThai);
-      fd.append('source_url', sourceUrl.trim() || 'https://vbpl.vn');
-      const doc = await uploadDocument(fd);
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('so_hieu', soHieu.trim());
+      formData.append('ten_van_ban', tenVanBan.trim());
+      formData.append('loai_van_ban', loaiVanBan.trim());
+      formData.append('linh_vuc', linhVuc.trim());
+      formData.append('trang_thai', trangThai);
+      formData.append('source_url', sourceUrl.trim() || 'https://vbpl.vn');
+
+      const doc = await uploadDocument(formData);
       await onRefresh();
+      setNotice(
+        `Đã nạp ${doc.so_hieu} (${doc.structure_chunk_count} structure chunks, ${doc.fixed_chunk_count} fixed chunks).`
+      );
       setFile(null);
       setSoHieu('');
       setTenVanBan('');
-      setMessage(`Đã nạp "${doc.so_hieu}" (${doc.structure_chunk_count} structure chunks / ${doc.fixed_chunk_count} fixed chunks).`);
+      setShowUpload(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lỗi tải văn bản lên.');
     } finally {
-      setUploading(false);
+      setBusy(false);
     }
   }
 
   async function handleToggleStatus(doc: DocumentInfo) {
-    const next: TrangThaiHieuLuc =
+    const nextStatus: TrangThaiHieuLuc =
       doc.trang_thai === 'con_hieu_luc' ? 'het_hieu_luc' : 'con_hieu_luc';
+    setBusy(true);
+    setError('');
     try {
-      await updateDocumentStatus(doc.doc_id, next);
+      await updateDocumentStatus(doc.doc_id, nextStatus, doc.van_ban_thay_the);
       await onRefresh();
+      setNotice(`Đã cập nhật ${doc.so_hieu} sang trạng thái ${nextStatus}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lỗi cập nhật trạng thái.');
+    } finally {
+      setBusy(false);
     }
   }
 
   async function handleDelete(doc: DocumentInfo) {
+    if (!window.confirm(`Xóa văn bản ${doc.so_hieu}?`)) return;
+    setBusy(true);
+    setError('');
     try {
       await deleteDocument(doc.doc_id);
-      if (inspectDoc?.doc_id === doc.doc_id) {
-        setInspectDoc(null);
+      await onRefresh();
+      if (previewDoc?.doc_id === doc.doc_id) {
+        setPreviewDoc(null);
         setChunks([]);
       }
-      await onRefresh();
+      setNotice(`Đã xóa ${doc.so_hieu}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lỗi xóa văn bản.');
+    } finally {
+      setBusy(false);
     }
   }
 
-  async function openInspect(doc: DocumentInfo, strategy: 'structure' | 'fixed') {
-    setInspectDoc(doc);
-    setInspectStrategy(strategy);
-    const list = await fetchDocumentChunks(doc.doc_id, strategy);
-    setChunks(list);
+  async function loadChunks(doc: DocumentInfo, strategy: 'structure' | 'fixed') {
+    setPreviewDoc(doc);
+    setChunkStrategy(strategy);
+    setLoadingChunks(true);
+    try {
+      const data = await fetchDocumentChunks(doc.doc_id, strategy);
+      setChunks(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không tải được danh sách đoạn cắt.');
+    } finally {
+      setLoadingChunks(false);
+    }
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div>
-          <h2 className="text-sm font-semibold text-slate-900">
-            Quản trị Kho văn bản Pháp luật & Trạng thái hiệu lực
-          </h2>
-          <p className="mt-1 text-xs text-slate-500">
-            Hỗ trợ tải file <code>.docx</code>, <code>.pdf</code> (text-based), <code>.txt</code>,{' '}
-            <code>.md</code> và tự động cắt song song cả 2 chiến lược <em>structure</em> / <em>fixed</em>.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void handleSeed()}
-          disabled={seeding}
-          className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-        >
-          {seeding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Database className="h-4 w-4" />}
-          Nạp bộ dữ liệu mẫu
-        </button>
-      </div>
-
-      {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          {error}
-        </div>
-      )}
-      {message && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
-          {message}
-        </div>
-      )}
-
-      {/* Form upload */}
-      <form
-        onSubmit={(e) => void handleUpload(e)}
-        className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:grid-cols-2 lg:grid-cols-3"
-      >
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-700">Số hiệu văn bản *</label>
-          <input
-            type="text"
-            value={soHieu}
-            onChange={(e) => setSoHieu(e.target.value)}
-            placeholder="VD: 36/2024/QH15"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-          />
-        </div>
-        <div className="lg:col-span-2">
-          <label className="mb-1 block text-xs font-medium text-slate-700">Tên văn bản *</label>
-          <input
-            type="text"
-            value={tenVanBan}
-            onChange={(e) => setTenVanBan(e.target.value)}
-            placeholder="VD: Luật Trật tự, an toàn giao thông đường bộ 2024"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-          />
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-700">Loại văn bản</label>
-          <select
-            value={loaiVanBan}
-            onChange={(e) => setLoaiVanBan(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          >
-            <option value="Luật">Luật / Bộ luật</option>
-            <option value="Nghị định">Nghị định</option>
-            <option value="Thông tư">Thông tư</option>
-            <option value="Quyết định">Quyết định</option>
-          </select>
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-700">Trạng thái hiệu lực</label>
-          <select
-            value={trangThai}
-            onChange={(e) => setTrangThai(e.target.value as TrangThaiHieuLuc)}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          >
-            <option value="con_hieu_luc">Còn hiệu lực</option>
-            <option value="het_hieu_luc">Hết hiệu lực</option>
-            <option value="sua_doi">Đã sửa đổi / bổ sung</option>
-          </select>
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-700">Lĩnh vực</label>
-          <input
-            type="text"
-            value={linhVuc}
-            onChange={(e) => setLinhVuc(e.target.value)}
-            placeholder="giao_thong / lao_dong"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-        </div>
-        <div className="md:col-span-2">
-          <label className="mb-1 block text-xs font-medium text-slate-700">Link nguồn chính thống</label>
-          <input
-            type="url"
-            value={sourceUrl}
-            onChange={(e) => setSourceUrl(e.target.value)}
-            placeholder="https://vbpl.vn/..."
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-700">Chọn file văn bản *</label>
-          <input
-            type="file"
-            accept=".txt,.md,.docx,.pdf"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            className="w-full text-xs text-slate-600 file:mr-2 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-blue-700 hover:file:bg-blue-100"
-          />
-        </div>
-        <div className="flex items-end md:col-span-2 lg:col-span-3">
+    <div className="flex flex-col">
+      <PageHeader
+        eyebrow="QUẢN TRỊ · CỤM GIAO THÔNG ĐƯỜNG BỘ"
+        title="Quản trị tài liệu"
+        description="Tải lên văn bản, kiểm tra các đoạn đã cắt và cập nhật trạng thái hiệu lực."
+        action={
           <button
-            type="submit"
-            disabled={uploading}
-            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            type="button"
+            onClick={onGoToLibrary}
+            className="rounded-[4px] border border-[#4a5877] bg-[#2a3a5c] px-4 py-2 text-[12px] font-semibold text-white transition hover:border-[#d9a441]"
           >
-            {uploading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <UploadCloud className="h-4 w-4" />
-            )}
-            Upload & Đánh chỉ mục (Hybrid + Naive)
+            ← Kho văn bản
           </button>
-        </div>
-      </form>
+        }
+      />
 
-      {/* Bảng danh sách văn bản */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-sm">
-            <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-              <tr>
-                <th className="px-4 py-3">Số hiệu</th>
-                <th className="px-4 py-3">Tên văn bản</th>
-                <th className="px-4 py-3">Chunks (Struct / Fixed)</th>
-                <th className="px-4 py-3">Trạng thái</th>
-                <th className="px-4 py-3 text-right">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {documents.map((doc) => (
-                <tr key={doc.doc_id} className="hover:bg-slate-50">
-                  <td className="px-4 py-3 font-semibold text-slate-900">{doc.so_hieu}</td>
-                  <td className="px-4 py-3">
-                    <div className="font-medium text-slate-800">{doc.ten_van_ban}</div>
-                    <div className="text-xs text-slate-500">
-                      {doc.loai_van_ban} · {doc.filename}
-                      {doc.van_ban_thay_the ? ` · Thay thế bởi: ${doc.van_ban_thay_the}` : ''}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-xs text-slate-700">
-                    <span className="font-semibold text-blue-700">{doc.structure_chunk_count}</span>{' '}
-                    / {doc.fixed_chunk_count}
-                  </td>
-                  <td className="px-4 py-3">
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleStatus(doc)}
-                      title="Bấm để chuyển đổi Còn hiệu lực / Hết hiệu lực"
-                      className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-                        doc.trang_thai === 'con_hieu_luc'
-                          ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                          : 'bg-rose-100 text-rose-800 hover:bg-rose-200'
-                      }`}
-                    >
-                      {doc.trang_thai === 'con_hieu_luc' ? 'Còn hiệu lực' : 'Hết hiệu lực'}
-                    </button>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="inline-flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void openInspect(doc, 'structure')}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                      >
-                        <Eye className="h-3.5 w-3.5" /> Xem chunks
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDelete(doc)}
-                        className="inline-flex items-center rounded-lg border border-rose-200 px-2 py-1 text-xs text-rose-700 hover:bg-rose-50"
-                        title="Xóa văn bản"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </td>
+      <div className="mx-auto w-full max-w-[1440px] px-6 py-6 lg:px-16">
+        <div className="rounded-[12px] border border-[#e4e1d8] bg-white px-6 py-5">
+          {/* Top bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4e1d8] pb-4">
+            <p className="text-[12px] font-semibold text-[#19191c]">
+              Tải lên văn bản (DOCX hoặc PDF dạng chữ) và nhập link nguồn vbpl.vn
+            </p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleSeedSample}
+                disabled={busy}
+                className="rounded-[4px] border border-[#cbcabf] bg-white px-3.5 py-2 text-[12px] font-semibold text-[#1c2c4e] transition hover:border-[#1c2c4e] disabled:opacity-60"
+              >
+                Nạp bộ dữ liệu mẫu
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowUpload((v) => !v)}
+                className="rounded-[4px] bg-[#1c2c4e] px-4 py-2 text-[13px] font-semibold text-white transition hover:bg-[#253a66]"
+              >
+                {showUpload ? 'Đóng biểu mẫu' : 'Tải văn bản lên'}
+              </button>
+            </div>
+          </div>
+
+          {notice && (
+            <div className="mt-3 rounded-[6px] border border-[#b7dec5] bg-[#e3f3e8] px-3.5 py-2 text-[12px] text-[#1f6b45]">
+              {notice}
+            </div>
+          )}
+          {error && (
+            <div className="mt-3 rounded-[6px] border border-[#e4c8c6] bg-[#fdf3f2] px-3.5 py-2 text-[12px] text-[#922e2b]">
+              {error}
+            </div>
+          )}
+
+          {/* Upload form */}
+          {showUpload && (
+            <form
+              onSubmit={handleUpload}
+              className="mt-4 grid gap-3 rounded-[8px] border border-[#dcded4] bg-[#f7f8f3] p-4 md:grid-cols-3"
+            >
+              <input
+                type="file"
+                accept=".docx,.pdf,.txt,.md"
+                onChange={(e) => setFile(e.target.files?.[0] || null)}
+                className="rounded-[4px] border border-[#cbcac0] bg-white px-3 py-2 text-[12px]"
+              />
+              <input
+                type="text"
+                placeholder="Số hiệu (vd: 168/2024/NĐ-CP)"
+                value={soHieu}
+                onChange={(e) => setSoHieu(e.target.value)}
+                className="rounded-[4px] border border-[#cbcac0] bg-white px-3 py-2 text-[12px]"
+              />
+              <input
+                type="text"
+                placeholder="Tên văn bản"
+                value={tenVanBan}
+                onChange={(e) => setTenVanBan(e.target.value)}
+                className="rounded-[4px] border border-[#cbcac0] bg-white px-3 py-2 text-[12px]"
+              />
+              <select
+                value={linhVuc}
+                onChange={(e) => setLinhVuc(e.target.value)}
+                className="rounded-[4px] border border-[#cbcac0] bg-white px-3 py-2 text-[12px]"
+              >
+                {LEGAL_DOMAINS.map((d) => (
+                  <option key={d.key} value={d.key}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                placeholder="Loại văn bản (Nghị định, Luật...)"
+                value={loaiVanBan}
+                onChange={(e) => setLoaiVanBan(e.target.value)}
+                className="rounded-[4px] border border-[#cbcac0] bg-white px-3 py-2 text-[12px]"
+              />
+              <select
+                value={trangThai}
+                onChange={(e) => setTrangThai(e.target.value as TrangThaiHieuLuc)}
+                className="rounded-[4px] border border-[#cbcac0] bg-white px-3 py-2 text-[12px]"
+              >
+                <option value="con_hieu_luc">Còn hiệu lực</option>
+                <option value="het_hieu_luc">Hết hiệu lực</option>
+                <option value="sua_doi">Đã sửa đổi</option>
+              </select>
+              <input
+                type="url"
+                placeholder="Link nguồn vbpl.vn"
+                value={sourceUrl}
+                onChange={(e) => setSourceUrl(e.target.value)}
+                className="rounded-[4px] border border-[#cbcac0] bg-white px-3 py-2 text-[12px] md:col-span-2"
+              />
+              <button
+                type="submit"
+                disabled={busy}
+                className="inline-flex items-center justify-center gap-2 rounded-[4px] bg-[#1c2c4e] px-4 py-2 text-[12px] font-semibold text-white hover:bg-[#253a66] disabled:opacity-60"
+              >
+                {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Xác nhận nạp & lập chỉ mục
+              </button>
+            </form>
+          )}
+
+          {/* Documents table */}
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full text-left text-[12px]">
+              <thead>
+                <tr className="border-b border-[#e4e1d8] text-[10px] font-bold uppercase text-[#656e78]">
+                  <th className="py-2.5 pr-4">SỐ HIỆU</th>
+                  <th className="py-2.5 pr-4">TÊN VĂN BẢN</th>
+                  <th className="py-2.5 pr-4">HIỆU LỰC</th>
+                  <th className="py-2.5 text-right">THAO TÁC</th>
                 </tr>
-              ))}
-              {documents.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-sm text-slate-400">
-                    Chưa có văn bản nào. Nhấn &ldquo;Nạp bộ dữ liệu mẫu&rdquo; hoặc tải file lên.
-                  </td>
-                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#e4e1d8]">
+                {documents.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="py-8 text-center text-[12px] text-[#69727c]">
+                      Kho dữ liệu đang trống. Nhấn <strong>Nạp bộ dữ liệu mẫu</strong> hoặc{' '}
+                      <strong>Tải văn bản lên</strong> để bắt đầu.
+                    </td>
+                  </tr>
+                ) : (
+                  documents.map((doc) => {
+                    const badge =
+                      STATUS_BADGE_MAP[doc.trang_thai] || STATUS_BADGE_MAP.con_hieu_luc;
+                    return (
+                      <tr key={doc.doc_id} className="hover:bg-[#f7f8f3]/60">
+                        <td className="whitespace-nowrap py-3 pr-4 text-[11px] font-bold text-[#1c2c4e]">
+                          {doc.so_hieu}
+                        </td>
+                        <td className="py-3 pr-4 font-semibold text-[#19191c]">
+                          {doc.ten_van_ban}
+                        </td>
+                        <td className="whitespace-nowrap py-3 pr-4">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-[5px] px-2 py-0.5 text-[11px] font-semibold ${badge.bg} ${badge.text}`}
+                          >
+                            {badge.dot} {badge.label}
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap py-3 text-right text-[11px] text-[#a9761f]">
+                          <button
+                            type="button"
+                            onClick={() => void loadChunks(doc, 'structure')}
+                            className="hover:underline"
+                          >
+                            Xem đoạn cắt
+                          </button>
+                          <span className="mx-1.5 text-[#cbcabf]">·</span>
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleStatus(doc)}
+                            className="hover:underline"
+                          >
+                            Đổi hiệu lực
+                          </button>
+                          <span className="mx-1.5 text-[#cbcabf]">·</span>
+                          <button
+                            type="button"
+                            onClick={() => void handleDelete(doc)}
+                            className="text-[#922e2b] hover:underline"
+                          >
+                            Xóa
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Chunk preview section */}
+          <div className="mt-7 border-t border-[#e4e1d8] pt-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[10px] font-bold uppercase tracking-[0.09em] text-[#656e78]">
+                {previewDoc
+                  ? `XEM TRƯỚC ĐOẠN ĐÃ CẮT · ${previewDoc.so_hieu} (${chunks.length} đoạn)`
+                  : 'XEM TRƯỚC ĐOẠN ĐÃ CẮT (MẪU)'}
+              </p>
+              {previewDoc && (
+                <div className="flex gap-1.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => void loadChunks(previewDoc, 'structure')}
+                    className={`rounded-[4px] border px-2.5 py-1 font-semibold ${
+                      chunkStrategy === 'structure'
+                        ? 'border-[#1c2c4e] bg-[#1c2c4e] text-white'
+                        : 'border-[#cbcabf] text-[#535d69]'
+                    }`}
+                  >
+                    Structure-aware
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void loadChunks(previewDoc, 'fixed')}
+                    className={`rounded-[4px] border px-2.5 py-1 font-semibold ${
+                      chunkStrategy === 'fixed'
+                        ? 'border-[#1c2c4e] bg-[#1c2c4e] text-white'
+                        : 'border-[#cbcabf] text-[#535d69]'
+                    }`}
+                  >
+                    Fixed-size
+                  </button>
+                </div>
               )}
-            </tbody>
-          </table>
+            </div>
+
+            {loadingChunks ? (
+              <p className="mt-3 text-[12px] text-[#69727c]">Đang tải các đoạn cắt...</p>
+            ) : previewDoc && chunks.length > 0 ? (
+              <div className="mt-3 max-h-[320px] space-y-2.5 overflow-y-auto pr-1">
+                {chunks.slice(0, 10).map((c) => (
+                  <div
+                    key={c.chunk_id}
+                    className="rounded-[6px] border border-[#e4e1d8] bg-[#f7f8f3] p-3 text-[11px]"
+                  >
+                    <p className="font-bold text-[#1c2c4e]">
+                      [{c.so_hieu}
+                      {c.chuong ? ` · ${c.chuong}` : ''}
+                      {c.dieu ? ` · ${c.dieu}` : ''}
+                      {c.khoan ? ` · ${c.khoan}` : ''}]
+                    </p>
+                    <p className="mt-1 whitespace-pre-wrap leading-5 text-[#19191c]">
+                      {c.content}
+                    </p>
+                    <p className="mt-1.5 text-[#69727c]">
+                      Metadata: strategy = {c.strategy} · trang_thai = {c.trang_thai} ·
+                      is_table = {String(c.is_table)} · source_url = {c.source_url}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="mt-3 space-y-1.5 text-[11px]">
+                <p className="font-bold text-[#1c2c4e]">
+                  [Nghị định 168/2024 · Chương II · Điều 7 · Khoản …]
+                </p>
+                <p className="text-[#69727c]">
+                  Nội dung nguyên văn của khoản sẽ hiển thị tại đây sau khi parse.
+                </p>
+                <p className="text-[#69727c]">
+                  Metadata: linh_vuc = giao_thong · trang_thai = con_hieu_luc · is_table =
+                  false · source_url = vbpl.vn
+                </p>
+              </div>
+            )}
+          </div>
         </div>
       </div>
-
-      {/* Preview chunks */}
-      {inspectDoc && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div>
-              <h3 className="text-sm font-semibold text-slate-900">
-                Xem trước Chunks — {inspectDoc.so_hieu}
-              </h3>
-              <p className="text-xs text-slate-500">Đang hiển thị {chunks.length} đoạn</p>
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => void openInspect(inspectDoc, 'structure')}
-                className={`rounded-lg px-3 py-1 text-xs font-semibold ${
-                  inspectStrategy === 'structure'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-slate-100 text-slate-700'
-                }`}
-              >
-                Structure-aware
-              </button>
-              <button
-                type="button"
-                onClick={() => void openInspect(inspectDoc, 'fixed')}
-                className={`rounded-lg px-3 py-1 text-xs font-semibold ${
-                  inspectStrategy === 'fixed'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-slate-100 text-slate-700'
-                }`}
-              >
-                Fixed-size (Naive)
-              </button>
-            </div>
-          </div>
-          <div className="mt-4 max-h-96 space-y-3 overflow-y-auto pr-1">
-            {chunks.map((c) => (
-              <div
-                key={c.chunk_id}
-                className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
-              >
-                <div className="mb-1 flex flex-wrap items-center gap-2 text-slate-600">
-                  <span className="font-mono font-semibold">#{c.chunk_index}</span>
-                  {c.dieu && <span className="rounded bg-blue-100 px-1.5 py-0.5 text-blue-800">{c.dieu}</span>}
-                  {c.khoan && <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-indigo-800">{c.khoan}</span>}
-                  {c.is_table && (
-                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">Bảng biểu</span>
-                  )}
-                </div>
-                <pre className="whitespace-pre-wrap font-sans leading-relaxed text-slate-800">
-                  {c.content}
-                </pre>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

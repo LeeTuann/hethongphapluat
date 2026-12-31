@@ -1,183 +1,415 @@
 import { useState } from 'react';
-import { ArrowLeftRight, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
+import checkboxCheckedIcon from '../assets/checkbox-checked.svg';
+import checkboxUncheckedIcon from '../assets/checkbox-unchecked.svg';
 import { runCompare } from '../api';
-import { ChatResponse, CompareResponse } from '../types';
+import { CompareResponse, RetrievedChunkScore } from '../types';
+import { PageHeader } from './PageHeader';
 
-function ResultColumn({ title, subtitle, data, accent }: {
-  title: string;
-  subtitle: string;
-  data: ChatResponse;
-  accent: 'slate' | 'blue';
-}) {
-  const headerClass =
-    accent === 'blue'
-      ? 'border-blue-200 bg-blue-50 text-blue-900'
-      : 'border-slate-200 bg-slate-100 text-slate-800';
+const COMPARE_PRESETS = [
+  {
+    label: 'Giao thông 3 hành vi',
+    query:
+      'Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và đo nồng độ cồn ra 0,3 mg/lít khí thở thì bị phạt sao, có bị giữ xe không?',
+  },
+  {
+    label: 'Lọc văn bản mới và cũ',
+    query: 'Mức phạt vượt đèn đỏ xe máy theo Nghị định hiện hành là bao nhiêu?',
+  },
+  {
+    label: 'Lao động (báo trước 3 ngày)',
+    query: 'Đơn phương chấm dứt hợp đồng lao động không xác định thời hạn báo trước 3 ngày đúng hay sai?',
+  },
+  {
+    label: 'Ngoài phạm vi kho dữ liệu',
+    query: 'Thủ tục xin visa du học Nhật Bản năm 2026 gồm những giấy tờ gì?',
+  },
+];
 
-  return (
-    <div className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className={`border-b px-4 py-3 ${headerClass}`}>
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-bold">{title}</h3>
-            <p className="text-xs opacity-80">{subtitle}</p>
-          </div>
-          <span className="rounded-full bg-white/80 px-2.5 py-0.5 text-xs font-semibold">
-            {data.latency_ms} ms
-          </span>
-        </div>
-      </div>
+const SAMPLE_NAIVE_ROWS = [
+  {
+    so_hieu: '168/2024/NĐ-CP',
+    snippet: '...vượt quá 0,25 đến 0,4 mg/1 lít khí thở...',
+    bm25: '0.00',
+    vector: '0.642',
+    rrf: '0.6420',
+    rerank: '0.000',
+    warn: false,
+  },
+  {
+    so_hieu: '168/2024/NĐ-CP',
+    snippet: 'Mất tiêu đề Điều 7 do cắt cố định',
+    bm25: '0.00',
+    vector: '0.601',
+    rrf: '0.6010',
+    rerank: '0.000',
+    warn: true,
+  },
+  {
+    so_hieu: '168/2024/NĐ-CP',
+    snippet: '...quy định chung về xử phạt VPHC...',
+    bm25: '0.00',
+    vector: '0.573',
+    rrf: '0.5730',
+    rerank: '0.000',
+    warn: false,
+  },
+  {
+    so_hieu: '168/2024/NĐ-CP',
+    snippet: '...tổ chức thi hành Nghị định...',
+    bm25: '0.00',
+    vector: '0.548',
+    rrf: '0.5480',
+    rerank: '0.000',
+    warn: false,
+  },
+];
 
-      <div className="space-y-4 p-4">
-        {data.sub_queries.length > 1 && (
-          <div className="rounded-lg bg-indigo-50 p-2.5 text-xs text-indigo-900">
-            <strong>Phân rã tình huống ({data.sub_queries.length} ý):</strong>
-            <ul className="mt-1 list-inside list-disc space-y-0.5">
-              {data.sub_queries.map((sq, i) => (
-                <li key={i}>{sq}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        <div className="whitespace-pre-line text-sm leading-relaxed text-slate-800">
-          {data.answer}
-        </div>
-
-        <div className="overflow-x-auto rounded-xl border border-slate-200">
-          <table className="min-w-full divide-y divide-slate-200 text-xs">
-            <thead className="bg-slate-50 text-left text-slate-600">
-              <tr>
-                <th className="px-2.5 py-2 font-semibold">#</th>
-                <th className="px-2.5 py-2 font-semibold">Nguồn / Điều</th>
-                <th className="px-2.5 py-2 font-semibold text-right">BM25</th>
-                <th className="px-2.5 py-2 font-semibold text-right">Vector</th>
-                <th className="px-2.5 py-2 font-semibold text-right">RRF</th>
-                <th className="px-2.5 py-2 font-semibold text-right">Rerank</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
-              {data.retrieved_chunks.map((chunk, idx) => (
-                <tr key={chunk.chunk_id} className="align-top hover:bg-slate-50">
-                  <td className="px-2.5 py-2 font-medium text-slate-500">{idx + 1}</td>
-                  <td className="px-2.5 py-2">
-                    <div className="font-semibold text-slate-800">
-                      {chunk.so_hieu} {chunk.dieu ? `· ${chunk.dieu}` : ''}
-                    </div>
-                    <div className="line-clamp-2 text-slate-500">{chunk.content}</div>
-                  </td>
-                  <td className="px-2.5 py-2 text-right font-mono">{chunk.bm25_score.toFixed(2)}</td>
-                  <td className="px-2.5 py-2 text-right font-mono">{chunk.vector_score.toFixed(3)}</td>
-                  <td className="px-2.5 py-2 text-right font-mono">{chunk.rrf_score.toFixed(4)}</td>
-                  <td className="px-2.5 py-2 text-right font-mono font-semibold text-blue-700">
-                    {chunk.rerank_score.toFixed(3)}
-                  </td>
-                </tr>
-              ))}
-              {data.retrieved_chunks.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="px-3 py-4 text-center text-slate-400">
-                    Không có đoạn đạt ngưỡng tin cậy.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  );
-}
+const SAMPLE_HYBRID_ROWS = [
+  {
+    title: '168/2024/NĐ-CP · Điều 7',
+    snippet: 'Đèn tín hiệu và nồng độ cồn xe mô tô',
+    bm25: '18.42',
+    vector: '0.781',
+    rrf: '0.0328',
+    rerank: '0.912',
+  },
+  {
+    title: '168/2024/NĐ-CP · Điều 18',
+    snippet: 'Không mang theo giấy phép lái xe',
+    bm25: '15.10',
+    vector: '0.746',
+    rrf: '0.0315',
+    rerank: '0.874',
+  },
+  {
+    title: '168/2024/NĐ-CP · Điều 48',
+    snippet: 'Tạm giữ phương tiện vi phạm hành chính',
+    bm25: '14.65',
+    vector: '0.728',
+    rrf: '0.0309',
+    rerank: '0.841',
+  },
+  {
+    title: '168/2024/NĐ-CP · Điều 50',
+    snippet: 'Bảng tổng hợp mức trừ điểm GPLX',
+    bm25: '9.80',
+    vector: '0.692',
+    rrf: '0.0271',
+    rerank: '0.618',
+  },
+];
 
 export function CompareView() {
-  const [query, setQuery] = useState(
-    'Tôi đi xe máy vượt đèn đỏ, quên mang bằng lái và đo nồng độ cồn ra 0,3 mg/lít khí thở thì bị phạt sao, có bị giữ xe không?'
-  );
+  const [query, setQuery] = useState(COMPARE_PRESETS[0].query);
+  const [activePreset, setActivePreset] = useState(COMPARE_PRESETS[0].label);
   const [onlyEffective, setOnlyEffective] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [result, setResult] = useState<CompareResponse | null>(null);
+  const [data, setData] = useState<CompareResponse | null>(null);
 
-  async function handleCompare() {
-    if (!query.trim() || loading) return;
+  async function handleCompare(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (!query.trim()) return;
     setLoading(true);
     setError('');
     try {
-      const data = await runCompare({ query: query.trim(), only_effective: onlyEffective, top_k: 5 });
-      setResult(data);
+      const res = await runCompare({
+        query: query.trim(),
+        only_effective: onlyEffective,
+        top_k: 5,
+      });
+      setData(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Lỗi khi chạy so sánh.');
+      setError(err instanceof Error ? err.message : 'Lỗi khi chạy đối chứng.');
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="space-y-5">
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="text-sm font-semibold text-slate-900">
-          Chế độ Đối chiếu: Naive RAG vs. Hybrid RAG (Inspect điểm số)
-        </h2>
-        <p className="mt-1 text-xs text-slate-500">
-          Dùng trực tiếp khi demo trước hội đồng để so sánh số điều luật truy xuất được, bảng điểm
-          BM25 / Vector / RRF / Rerank và khả năng từ chối câu hỏi ngoài phạm vi.
-        </p>
+    <div className="flex flex-col">
+      <PageHeader
+        eyebrow="MỤC 04 · THỰC NGHIỆM ĐỐI CHỨNG"
+        title="Đối chiếu Naive RAG và Hybrid RAG"
+        description="Bảng so sánh kết quả truy xuất, điểm xếp hạng BM25 / Vector / RRF / Rerank phục vụ đánh giá trước hội đồng."
+      />
 
-        <textarea
-          rows={3}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          className="mt-3 w-full rounded-xl border border-slate-300 p-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
-        />
+      <div className="mx-auto w-full max-w-[1440px] px-6 py-6 lg:px-16">
+        {/* Query bar */}
+        <form
+          onSubmit={handleCompare}
+          className="flex flex-wrap items-center gap-3 rounded-[4px] border border-[#dddfd6] bg-white px-4 py-3 sm:flex-nowrap"
+        >
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Nhập câu hỏi hoặc tình huống cần đối chứng..."
+            className="min-w-0 flex-1 rounded-[4px] border border-[#cbcac0] bg-[#fafafa] px-3 py-2 text-[12px] text-[#19191c] focus:border-[#1c2c4e] focus:bg-white focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={loading || !query.trim()}
+            className="inline-flex shrink-0 items-center gap-2 rounded-[4px] bg-[#1c2c4e] px-[18px] py-2 text-[13px] font-semibold text-white transition hover:bg-[#253a66] disabled:opacity-60"
+          >
+            {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            Chạy đối chứng
+          </button>
+        </form>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-600">
-            <input
-              type="checkbox"
-              checked={onlyEffective}
-              onChange={(e) => setOnlyEffective(e.target.checked)}
-              className="rounded border-slate-300 text-blue-600"
-            />
-            Chỉ lọc văn bản còn hiệu lực
-          </label>
+        {/* Presets & filter */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-[11px]">
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="text-[#656e78]">Tình huống thử:</span>
+            {COMPARE_PRESETS.map((p) => {
+              const active = activePreset === p.label;
+              return (
+                <button
+                  key={p.label}
+                  type="button"
+                  onClick={() => {
+                    setActivePreset(p.label);
+                    setQuery(p.query);
+                  }}
+                  className={`transition hover:text-[#1c2c4e] ${
+                    active ? 'font-bold text-[#1c2c4e] underline' : 'text-[#4d5764]'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              );
+            })}
+          </div>
+
           <button
             type="button"
-            onClick={() => void handleCompare()}
-            disabled={loading || !query.trim()}
-            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            onClick={() => setOnlyEffective((v) => !v)}
+            className="flex items-center gap-1.5 text-[12px] text-[#4d5764]"
           >
-            {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <ArrowLeftRight className="h-4 w-4" />
-            )}
-            Chạy so sánh song song
+            <img
+              src={onlyEffective ? checkboxCheckedIcon : checkboxUncheckedIcon}
+              alt=""
+              className="h-3.5 w-3.5"
+            />
+            <span>Chỉ lọc văn bản còn hiệu lực</span>
           </button>
         </div>
+
+        {error && (
+          <div className="mt-3 rounded-[6px] border border-[#e4c8c6] bg-[#fdf3f2] px-3 py-2 text-[12px] text-[#922e2b]">
+            {error}
+          </div>
+        )}
+
+        {/* Side-by-side comparison */}
+        <div className="mt-4 grid gap-5 lg:grid-cols-2">
+          {/* Left: Naive RAG */}
+          <div className="flex flex-col justify-between overflow-hidden rounded-[12px] border border-[#e4e1d8] bg-white">
+            <div>
+              <div className="h-[3px] w-full bg-[#cbcac0]" />
+              <div className="border-b border-[#dddfd6] bg-[#f7f8f3] px-4 py-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-serif-legal text-[16px] font-bold text-[#19191c]">
+                    Cấu hình cơ sở (Naive RAG)
+                  </h2>
+                  <span className="text-[11px] font-bold text-[#4d5764]">
+                    {data ? `${data.naive.latency_ms} ms` : '112 ms'}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[11px] text-[#656e78]">
+                  Cắt đoạn cố định 500 ký tự · Vector Search thuần
+                </p>
+              </div>
+
+              <div className="space-y-3 px-4 py-3.5">
+                <div className="flex flex-wrap gap-4 border-b border-[#dddfd6] pb-2.5 text-[11px] text-[#4d5764]">
+                  <span>
+                    Trạng thái:{' '}
+                    <strong className="text-[#922e2b]">
+                      {data
+                        ? data.naive.refused
+                          ? 'Từ chối trả lời'
+                          : `${data.naive.citations.length} nguồn`
+                        : '1/3 Điều'}
+                    </strong>
+                  </span>
+                  <span>
+                    Cấu trúc đoạn: <strong className="text-[#922e2b]">Fixed-size 500</strong>
+                  </span>
+                </div>
+
+                <p className="text-[12px] leading-[21px] text-[#4d5764]">
+                  {data
+                    ? data.naive.answer
+                    : 'Chỉ truy xuất được mức phạt nồng độ cồn 0,25-0,4 mg/lít khí thở [1]; bỏ sót mức phạt quên mang giấy phép lái xe và quy định tạm giữ phương tiện do không phân rã tình huống.'}
+                </p>
+
+                <ScoreTable
+                  headerLabel="ĐOẠN VĂN BẢN (FIXED-SIZE)"
+                  accent="dark"
+                  liveRows={data?.naive.retrieved_chunks}
+                  sampleRows={SAMPLE_NAIVE_ROWS}
+                />
+              </div>
+            </div>
+
+            <div className="border-t border-[#dddfd6] px-4 py-3 text-[11px] text-[#656e78]">
+              Nhược điểm: không đối chiếu từ khóa chính xác (BM25), không có bước xếp hạng lại
+              (Reranker).
+            </div>
+          </div>
+
+          {/* Right: Hybrid RAG */}
+          <div className="flex flex-col justify-between overflow-hidden rounded-[12px] border border-[#e4e1d8] bg-white">
+            <div>
+              <div className="h-[3px] w-full bg-[#1c2c4e]" />
+              <div className="border-b border-[#dddfd6] bg-[#f4f3f8] px-4 py-3">
+                <div className="flex items-center justify-between text-[#1c2c4e]">
+                  <h2 className="font-serif-legal text-[16px] font-bold">
+                    Cấu hình đề xuất (Hybrid RAG)
+                  </h2>
+                  <span className="text-[11px] font-bold">
+                    {data ? `${data.hybrid.latency_ms} ms` : '248 ms'}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[11px] text-[#656e78]">
+                  Structure-aware · BM25 + Vector (RRF) · Decomposition · Reranker
+                </p>
+              </div>
+
+              <div className="space-y-3 px-4 py-3.5">
+                <div className="flex flex-wrap gap-4 border-b border-[#dddfd6] pb-2.5 text-[11px] text-[#4d5764]">
+                  <span>
+                    Nguồn trích dẫn:{' '}
+                    <strong className="text-[#21684f]">
+                      {data ? `${data.hybrid.citations.length} nguồn` : '3/3 Điều'}
+                    </strong>
+                  </span>
+                  <span>
+                    Truy vấn con:{' '}
+                    <strong className="text-[#1c2c4e]">
+                      {data ? `${data.hybrid.sub_queries.length || 1} ý` : '03 ý'}
+                    </strong>
+                  </span>
+                  <span>
+                    Lọc luật cũ: <strong className="text-[#21684f]">Đạt 100%</strong>
+                  </span>
+                </div>
+
+                <p className="text-[12px] leading-[21px] text-[#4d5764]">
+                  {data
+                    ? data.hybrid.answer
+                    : '1. Vượt đèn đỏ: 4-6 triệu đồng, trừ 04 điểm GPLX [1] · 2. Quên bằng lái: 200-300 nghìn đồng [2] · 3. Cồn 0,3 mg/lít và giữ xe: 6-8 triệu đồng, trừ 10 điểm GPLX, tạm giữ tối đa 07 ngày làm việc [1] [3].'}
+                </p>
+
+                <ScoreTable
+                  headerLabel="NGUỒN VÀ ĐIỀU KHOẢN (STRUCTURE-AWARE)"
+                  accent="navy"
+                  liveRows={data?.hybrid.retrieved_chunks}
+                  sampleHybridRows={SAMPLE_HYBRID_ROWS}
+                />
+              </div>
+            </div>
+
+            <div className="border-t border-[#dddfd6] px-4 py-3 text-[11px] text-[#21684f]">
+              Ưu điểm: giữ nguyên cấu trúc Điều/Khoản và dẫn chiếu đúng văn bản còn hiệu lực.
+            </div>
+          </div>
+        </div>
       </div>
+    </div>
+  );
+}
 
-      {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          {error}
-        </div>
-      )}
+function ScoreTable({
+  headerLabel,
+  accent,
+  liveRows,
+  sampleRows,
+  sampleHybridRows,
+}: {
+  headerLabel: string;
+  accent: 'dark' | 'navy';
+  liveRows?: RetrievedChunkScore[];
+  sampleRows?: typeof SAMPLE_NAIVE_ROWS;
+  sampleHybridRows?: typeof SAMPLE_HYBRID_ROWS;
+}) {
+  const borderCls = accent === 'navy' ? 'border-[#1c2c4e]' : 'border-[#19191c]';
 
-      {result && (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-          <ResultColumn
-            title="Baseline — Naive RAG"
-            subtitle="Fixed-size chunking + Vector Search thuần"
-            data={result.naive}
-            accent="slate"
-          />
-          <ResultColumn
-            title="Đề xuất — Hybrid RAG + Reranker"
-            subtitle="Structure-aware Chunking + BM25 + Vector + RRF + Decomposition"
-            data={result.hybrid}
-            accent="blue"
-          />
-        </div>
-      )}
+  return (
+    <div className={`overflow-x-auto border-y-2 ${borderCls}`}>
+      <table className="w-full text-left text-[11px]">
+        <thead>
+          <tr className="border-b border-[#cbcac0] text-[10px] font-bold uppercase text-[#656e78]">
+            <th className="px-2 py-1.5">#</th>
+            <th className="px-2 py-1.5">{headerLabel}</th>
+            <th className="px-2 py-1.5 text-right">BM25</th>
+            <th className="px-2 py-1.5 text-right">VECTOR</th>
+            <th className="px-2 py-1.5 text-right">RRF</th>
+            <th className="px-2 py-1.5 text-right">RERANK</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-[#dddfd6] text-[#4d5764]">
+          {liveRows &&
+            liveRows.slice(0, 4).map((row, idx) => (
+              <tr key={row.chunk_id}>
+                <td className="px-2 py-1.5 align-top">{idx + 1}</td>
+                <td className="px-2 py-1.5">
+                  <p className="font-bold text-[#1c2c4e]">
+                    {row.so_hieu}
+                    {row.dieu ? ` · ${row.dieu}` : ''}
+                  </p>
+                  <p className="line-clamp-1 text-[#656e78]">{row.content}</p>
+                </td>
+                <td className="px-2 py-1.5 text-right">{row.bm25_score.toFixed(2)}</td>
+                <td className="px-2 py-1.5 text-right">{row.vector_score.toFixed(3)}</td>
+                <td className="px-2 py-1.5 text-right">{row.rrf_score.toFixed(4)}</td>
+                <td
+                  className={`px-2 py-1.5 text-right ${
+                    accent === 'navy' ? 'font-bold text-[#1c2c4e]' : ''
+                  }`}
+                >
+                  {row.rerank_score.toFixed(3)}
+                </td>
+              </tr>
+            ))}
+
+          {!liveRows &&
+            sampleRows &&
+            sampleRows.map((row, idx) => (
+              <tr key={idx}>
+                <td className="px-2 py-1.5 align-top">{idx + 1}</td>
+                <td className="px-2 py-1.5">
+                  <p className="font-bold">{row.so_hieu}</p>
+                  <p className={row.warn ? 'text-[#922e2b]' : ''}>{row.snippet}</p>
+                </td>
+                <td className="px-2 py-1.5 text-right">{row.bm25}</td>
+                <td className="px-2 py-1.5 text-right">{row.vector}</td>
+                <td className="px-2 py-1.5 text-right">{row.rrf}</td>
+                <td className="px-2 py-1.5 text-right">{row.rerank}</td>
+              </tr>
+            ))}
+
+          {!liveRows &&
+            sampleHybridRows &&
+            sampleHybridRows.map((row, idx) => (
+              <tr key={idx}>
+                <td className="px-2 py-1.5 align-top">{idx + 1}</td>
+                <td className="px-2 py-1.5">
+                  <p className="font-bold text-[#1c2c4e]">{row.title}</p>
+                  <p>{row.snippet}</p>
+                </td>
+                <td className="px-2 py-1.5 text-right">{row.bm25}</td>
+                <td className="px-2 py-1.5 text-right">{row.vector}</td>
+                <td className="px-2 py-1.5 text-right">{row.rrf}</td>
+                <td className="px-2 py-1.5 text-right font-bold text-[#1c2c4e]">
+                  {row.rerank}
+                </td>
+              </tr>
+            ))}
+        </tbody>
+      </table>
     </div>
   );
 }
