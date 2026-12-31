@@ -10,7 +10,13 @@ from app.db.store import MetadataStore
 from app.rag.chunker import fixed_size_chunk, legal_structure_chunk
 from app.rag.domains import DEFAULT_DOMAIN_ID, normalize_domain_id
 from app.rag.embeddings import EmbeddingService
-from app.rag.llm import LLMService, REFUSAL_MESSAGE, is_ungrounded_llm_answer
+from app.rag.llm import (
+    CRAG_QUOTA_REFUSAL_MESSAGE,
+    CRAG_UNAVAILABLE_REFUSAL_MESSAGE,
+    LLMService,
+    REFUSAL_MESSAGE,
+    is_ungrounded_llm_answer,
+)
 from app.rag.parser import extract_text_from_bytes
 from app.rag.query_analyzer import QueryAnalyzer
 from app.rag.reranker import RerankerService
@@ -496,7 +502,7 @@ class LegalRAGPipeline:
     async def _run_crag_with_timeout(self, query: str) -> tuple[bool, str]:
         timeout_sec = max(5.0, float(self.settings.crag_timeout_seconds)) + 2.0
         try:
-            return await asyncio.wait_for(
+            used_crag, crag_text = await asyncio.wait_for(
                 asyncio.to_thread(self.llm.generate_crag_answer, query),
                 timeout=timeout_sec,
             )
@@ -505,7 +511,15 @@ class LegalRAGPipeline:
                 "CRAG vượt quá giới hạn chờ %.1fs, trả về thông báo từ chối an toàn.",
                 timeout_sec,
             )
-            return False, REFUSAL_MESSAGE
+            return False, CRAG_UNAVAILABLE_REFUSAL_MESSAGE
+        if used_crag:
+            return True, crag_text
+        reason = getattr(self.llm, "last_crag_error", "")
+        if reason == "quota":
+            return False, CRAG_QUOTA_REFUSAL_MESSAGE
+        if reason in ("timeout", "unavailable"):
+            return False, CRAG_UNAVAILABLE_REFUSAL_MESSAGE
+        return False, crag_text
 
     async def answer(self, request: ChatRequest, log: bool = True) -> ChatResponse:
         start = time.perf_counter()
@@ -606,7 +620,10 @@ class LegalRAGPipeline:
 
         # Đồng bộ trạng thái từ chối nếu chính LLM kết luận toàn bộ căn cứ không liên quan câu hỏi
         ungrounded, cleaned_text = is_ungrounded_llm_answer(answer_text)
-        if ungrounded:
+        if not ungrounded:
+            answer_text = cleaned_text
+        else:
+            refusal_tail = REFUSAL_MESSAGE
             if enable_crag:
                 used_crag, crag_text = await self._run_crag_with_timeout(request.query)
                 if used_crag:
@@ -635,8 +652,9 @@ class LegalRAGPipeline:
                             latency_ms,
                         )
                     return resp
+                refusal_tail = crag_text or REFUSAL_MESSAGE
 
-            refusal_text = f"{cleaned_text}\n\n{REFUSAL_MESSAGE}" if cleaned_text else REFUSAL_MESSAGE
+            refusal_text = f"{cleaned_text}\n\n{refusal_tail}" if cleaned_text else refusal_tail
             latency_ms = round((time.perf_counter() - start) * 1000, 2)
             resp = ChatResponse(
                 answer=refusal_text,

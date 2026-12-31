@@ -161,6 +161,7 @@ class HealthResponse(BaseModel):
     embedding_provider: str
     reranker_provider: str
     llm_provider: str
+    crag_search_provider: str = "gemini_grounding"
     document_count: int
     structure_chunk_count: int
     fixed_chunk_count: int

@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_api_keys: str = ""
     gemini_model: str = "gemini-2.5-flash"
-    gemini_fallback_model: str = "gemini-2.5-flash-lite"
+    gemini_fallback_model: str = "gemini-3.5-flash-lite"
     query_decompose_use_llm: bool = False
 
     groq_api_key: str = ""
@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     openrouter_model: str = "meta-llama/llama-3.3-70b-instruct:free"
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5:3b"
+
+    tavily_api_key: str = ""
+    serper_api_key: str = ""
+    brave_search_api_key: str = ""
 
     reranker_provider: Literal["lexical", "jina", "cohere", "local_onnx"] = "lexical"
     jina_api_key: str = ""

@@ -1731,3 +1731,192 @@ def test_reranker_penalizes_conflicting_vehicle_type_in_traffic_queries():
     bike_mixed_score = next(x.rerank_score for x in ranked_mixed if x.chunk_id == "c_bike")
     bike_moto_score = next(x.rerank_score for x in ranked_moto if x.chunk_id == "c_bike")
     assert bike_moto_score < bike_mixed_score
+
+
+def test_partial_grounded_answer_with_stray_ungrounded_marker_stays_grounded(
+    tmp_path: Path, monkeypatch
+):
+    from app.rag.llm import is_ungrounded_llm_answer
+
+    partial_text = (
+        "[KHÔNG_ĐỦ_CĂN_CỨ] Các đoạn căn cứ không nêu đầy đủ mức phạt cho lỗi quên mang bằng lái "
+        "xe máy không kinh doanh vận tải [Nguồn 4]. Tuy nhiên, đối với nồng độ cồn vượt 0,4 mg/1 lít khí thở, "
+        "mức phạt tiền từ 6.000.000 đồng đến 8.000.000 đồng và trừ 12 điểm giấy phép lái xe [Nguồn 1]."
+    )
+    ungrounded, cleaned = is_ungrounded_llm_answer(partial_text)
+    assert ungrounded is False
+    assert "[KHÔNG_ĐỦ_CĂN_CỨ]" not in cleaned
+    assert "6.000.000 đồng" in cleaned
+
+    pipeline = _make_pipeline(tmp_path)
+    monkeypatch.setattr(
+        pipeline.llm,
+        "generate_answer_with_meta",
+        lambda q, c, sq: (partial_text, "gemini"),
+    )
+    resp = asyncio.run(
+        pipeline.answer(
+            ChatRequest(
+                query="Mức phạt vượt đèn đỏ xe máy hiện hành là bao nhiêu?",
+                mode="hybrid",
+                only_effective=True,
+                top_k=5,
+            ),
+            log=False,
+        )
+    )
+    assert resp.refused is False
+    assert len(resp.citations) > 0
+    assert "[KHÔNG_ĐỦ_CĂN_CỨ]" not in resp.answer
+
+
+def test_crag_quota_429_reports_clear_quota_message(tmp_path: Path):
+    import types
+
+    pipeline = _make_pipeline(tmp_path)
+
+    class FakeQuotaModels:
+        def generate_content(self, model, contents, config):
+            raise RuntimeError("429 RESOURCE_EXHAUSTED: You exceeded your current quota")
+
+    pipeline.llm._gemini_clients = [types.SimpleNamespace(models=FakeQuotaModels())]
+    resp = asyncio.run(
+        pipeline.answer(
+            ChatRequest(
+                query="Thuế du hành vũ trụ ở sao Hỏa là bao nhiêu?",
+                mode="hybrid",
+                only_effective=True,
+                enable_crag=True,
+                top_k=5,
+            ),
+            log=False,
+        )
+    )
+    assert resp.refused is True
+    assert resp.used_crag is False
+    assert "429" in resp.answer
+    assert "bật chế độ tra cứu bổ sung" not in resp.answer
+
+
+def test_crag_tavily_web_search_synthesizes_and_prioritizes_official_links(monkeypatch):
+    import httpx
+    from app.rag.llm import LLMService
+
+    settings = Settings(
+        llm_provider="mock",
+        tavily_api_key="tvly-test-key",
+    )
+    svc = LLMService(settings)
+    assert svc.crag_search_provider == "tavily"
+
+    class FakeResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "results": [
+                    {
+                        "title": "Bài viết tổng hợp bên thứ ba",
+                        "url": "https://example.com/luat-nha-o",
+                        "content": "Tóm tắt về Luật Nhà ở 2023.",
+                    },
+                    {
+                        "title": "Luật Nhà ở 2023 - VBPL",
+                        "url": "https://vbpl.vn/bo-xay-dung/luat-nha-o-2023",
+                        "content": "Luật Nhà ở số 27/2023/QH15 quy định về thời hạn sử dụng nhà chung cư.",
+                    },
+                    {
+                        "title": "Công báo Chính phủ - Luật Nhà ở",
+                        "url": "https://congbao.chinhphu.vn/van-ban/27-2023-qh15.htm",
+                        "content": "Hiệu lực thi hành từ ngày 01/8/2024.",
+                    },
+                ]
+            }
+
+    monkeypatch.setattr(httpx.Client, "post", lambda self, *args, **kwargs: FakeResp())
+
+    ok, text = svc.generate_crag_answer("Luật Nhà ở 2023 quy định thời hạn sử dụng nhà chung cư?")
+    assert ok is True
+    assert "[Nguồn tra cứu trực tuyến - Corrective RAG (Tavily)]" in text
+    assert "**Nguồn tham chiếu trực tuyến:**" in text
+    assert text.index("https://vbpl.vn/bo-xay-dung/luat-nha-o-2023") < text.index(
+        "https://example.com/luat-nha-o"
+    )
+    assert text.index("https://congbao.chinhphu.vn/van-ban/27-2023-qh15.htm") < text.index(
+        "https://example.com/luat-nha-o"
+    )
+
+
+def test_crag_serper_fallback_and_health_provider_field(tmp_path: Path, monkeypatch):
+    import httpx
+    import app.main as main_mod
+    from app.rag.web_search import WebSearchService
+
+    isolated_settings = Settings(
+        sqlite_path=str(tmp_path / "serper_health.db"),
+        vector_backend="memory",
+        embedding_provider="local_hash",
+        reranker_provider="lexical",
+        llm_provider="mock",
+        serper_api_key="serper-test-key",
+    )
+
+    class FakeSerperResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "organic": [
+                    {
+                        "title": "Luật Việc làm - Bảo hiểm thất nghiệp",
+                        "link": "https://vbpl.vn/luat-viec-lam",
+                        "snippet": "Điều 49 quy định điều kiện hưởng trợ cấp thất nghiệp.",
+                    }
+                ]
+            }
+
+    monkeypatch.setattr(httpx.Client, "post", lambda self, *args, **kwargs: FakeSerperResp())
+    ws = WebSearchService(isolated_settings)
+    provider, results = ws.search("điều kiện hưởng bảo hiểm thất nghiệp")
+    assert provider == "serper"
+    assert len(results) == 1
+    assert results[0].url == "https://vbpl.vn/luat-viec-lam"
+
+    monkeypatch.setattr(main_mod, "settings", isolated_settings)
+    app = create_app()
+    with TestClient(app) as client:
+        h = client.get("/api/health")
+        assert h.status_code == 200
+        assert h.json()["crag_search_provider"] == "serper"
+
+
+def test_crag_web_search_still_refuses_fictional_query_when_llm_marks_ungrounded(monkeypatch):
+    from app.rag.llm import LLMService, REFUSAL_MESSAGE
+    from app.rag.web_search import WebSearchResult
+
+    svc = LLMService(Settings(llm_provider="mock", tavily_api_key="tvly-test-key"))
+    monkeypatch.setattr(
+        svc.web_search,
+        "search",
+        lambda q, max_results=5, timeout=10.0: (
+            "tavily",
+            [
+                WebSearchResult(
+                    title="Sao Hỏa - Wikipedia",
+                    url="https://vi.wikipedia.org/wiki/Sao_H%E1%BB%8Fa",
+                    snippet="Sao Hỏa là hành tinh thứ tư tính từ Mặt Trời.",
+                )
+            ],
+        ),
+    )
+    monkeypatch.setattr(
+        svc,
+        "_generate_raw_with_chain",
+        lambda sys_p, usr_p: ("[KHÔNG_ĐỦ_CĂN_CỨ] Kết quả không chứa quy định thuế sao Hỏa.", "gemini"),
+    )
+
+    ok, msg = svc.generate_crag_answer("Thuế du hành vũ trụ ở sao Hỏa là bao nhiêu?")
+    assert ok is False
+    assert msg == REFUSAL_MESSAGE
