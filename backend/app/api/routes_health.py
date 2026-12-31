@@ -18,6 +18,7 @@ def health_check(request: Request) -> HealthResponse:
         embedding_provider=pipeline.embedder.provider,
         reranker_provider=pipeline.reranker.provider,
         llm_provider=pipeline.llm.provider,
+        crag_search_provider=pipeline.llm.crag_search_provider,
         document_count=len(docs),
         structure_chunk_count=struct_count,
         fixed_chunk_count=fixed_count,

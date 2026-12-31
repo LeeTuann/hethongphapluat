@@ -9,6 +9,7 @@ Chạy từ thư mục gốc dự án:
     backend\\.venv\\Scripts\\python.exe eval\\run_ablation.py
 """
 
+import argparse
 import asyncio
 import json
 import math
@@ -70,21 +71,34 @@ def _compute_metrics_for_query(
     return recall, mrr, ndcg
 
 
-async def evaluate() -> None:
-    dataset_path = PROJECT_ROOT / "data" / "eval" / "golden_dataset.sample.json"
+async def evaluate(
+    corpus: str = "sample",
+    embedding: str = "local_hash",
+    threshold: float = 0.22,
+    dataset_override: str | None = None,
+) -> None:
+    dataset_path = (
+        Path(dataset_override).resolve()
+        if dataset_override
+        else PROJECT_ROOT / "data" / "eval" / "golden_dataset.sample.json"
+    )
     dataset = json.loads(dataset_path.read_text(encoding="utf-8"))
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         settings = Settings(
             sqlite_path=str(Path(tmp_dir) / "eval.db"),
             vector_backend="memory",
-            embedding_provider="local_hash",
+            embedding_provider=embedding,  # type: ignore[arg-type]
             reranker_provider="lexical",
+            rerank_confidence_threshold=threshold,
             llm_provider="mock",
         )
         store = MetadataStore(settings.resolve_sqlite_path())
         pipeline = LegalRAGPipeline(settings=settings, store=store)
-        pipeline.seed_sample_documents()
+        if corpus == "official":
+            pipeline.seed_official_corpus()
+        else:
+            pipeline.seed_sample_documents()
 
         configs = [
             "C1_Naive_Fixed_Vector",
@@ -106,18 +120,19 @@ async def evaluate() -> None:
                 q = item["question"]
                 expected_articles = item.get("expected_articles", [])
                 should_refuse = bool(item.get("should_refuse", False))
+                only_effective = bool(item.get("only_effective", True))
 
                 t0 = time.perf_counter()
                 refused = False
                 if cfg == "C1_Naive_Fixed_Vector":
-                    chunks = pipeline.retriever.search(q, "fixed", "vector", True, 5)
+                    chunks = pipeline.retriever.search(q, "fixed", "vector", only_effective, 5)
                 elif cfg == "C2_Structure_Vector":
-                    chunks = pipeline.retriever.search(q, "structure", "vector", True, 5)
+                    chunks = pipeline.retriever.search(q, "structure", "vector", only_effective, 5)
                 elif cfg == "C3_Structure_Hybrid_RRF":
-                    chunks = pipeline.retriever.search(q, "structure", "hybrid", True, 5)
+                    chunks = pipeline.retriever.search(q, "structure", "hybrid", only_effective, 5)
                 else:
                     resp = await pipeline.answer(
-                        ChatRequest(query=q, mode="hybrid", only_effective=True, top_k=5),
+                        ChatRequest(query=q, mode="hybrid", only_effective=only_effective, top_k=5),
                         log=False,
                     )
                     chunks = resp.retrieved_chunks
@@ -133,18 +148,25 @@ async def evaluate() -> None:
                     ndcgs.append(n)
 
             summary[cfg] = {
-                "recall_at_5": round(sum(recalls) / len(recalls), 4),
-                "mrr": round(sum(mrrs) / len(mrrs), 4),
-                "ndcg_at_5": round(sum(ndcgs) / len(ndcgs), 4),
-                "refusal_accuracy": round(sum(refusal_checks) / len(refusal_checks), 4),
-                "avg_latency_ms": round(sum(latencies) / len(latencies), 2),
+                "recall_at_5": round(sum(recalls) / len(recalls), 4) if recalls else 0.0,
+                "mrr": round(sum(mrrs) / len(mrrs), 4) if mrrs else 0.0,
+                "ndcg_at_5": round(sum(ndcgs) / len(ndcgs), 4) if ndcgs else 0.0,
+                "refusal_accuracy": (
+                    round(sum(refusal_checks) / len(refusal_checks), 4) if refusal_checks else 0.0
+                ),
+                "avg_latency_ms": round(sum(latencies) / len(latencies), 2) if latencies else 0.0,
             }
+
+    try:
+        dataset_label = str(dataset_path.relative_to(PROJECT_ROOT))
+    except ValueError:
+        dataset_label = str(dataset_path)
 
     out_path = PROJECT_ROOT / "eval" / "ablation_results.json"
     out_path.write_text(
         json.dumps(
             {
-                "dataset": str(dataset_path.relative_to(PROJECT_ROOT)),
+                "dataset": dataset_label,
                 "num_questions": len(dataset),
                 "results": summary,
             },
@@ -166,4 +188,17 @@ async def evaluate() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(evaluate())
+    parser = argparse.ArgumentParser(description="Chạy Ablation Study 4 cấu hình Hybrid RAG.")
+    parser.add_argument("--corpus", choices=("sample", "official"), default="sample")
+    parser.add_argument("--embedding", choices=("local_hash", "local_onnx"), default="local_hash")
+    parser.add_argument("--threshold", type=float, default=0.22)
+    parser.add_argument("--dataset", default=None)
+    args = parser.parse_args()
+    asyncio.run(
+        evaluate(
+            corpus=args.corpus,
+            embedding=args.embedding,
+            threshold=args.threshold,
+            dataset_override=args.dataset,
+        )
+    )

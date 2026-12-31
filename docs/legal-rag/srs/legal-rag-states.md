@@ -4,9 +4,9 @@ feature: legal-rag
 updated: 2026-12-25
 ---
 
-# legal-rag — State Diagrams
+# legal-rag: State Diagrams
 
-> Vòng đời trạng thái của thực thể **LEGAL_DOCUMENT** trong hệ thống Tra cứu & Hỏi đáp Pháp luật Việt Nam.
+> Vòng đời trạng thái của thực thể **LEGAL_DOCUMENT** trong hệ thống Tra cứu và Hỏi đáp Pháp luật Việt Nam.
 
 ## State: LegalDocument
 
