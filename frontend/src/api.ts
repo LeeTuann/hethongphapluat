@@ -4,6 +4,7 @@ import {
   CompareResponse,
   DocumentImportUrlPayload,
   DocumentInfo,
+  EvalResultsResponse,
   HealthInfo,
   LegalDomainInfo,
   OfficialCatalogItem,
@@ -231,4 +232,8 @@ export async function runCompare(
       signal
     )
   );
+}
+
+export async function fetchEvalResults(signal?: AbortSignal): Promise<EvalResultsResponse> {
+  return handleJson(await fetchWithTimeout('/api/eval/results', { method: 'GET' }, 15000, signal));
 }
