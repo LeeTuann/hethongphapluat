@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { ExternalLink, Eye, KeyRound, Loader2, Trash2, UploadCloud } from 'lucide-react';
 import {
   deleteDocument,
@@ -70,15 +70,17 @@ function StatusButton({
 export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewProps) {
   const [seeding, setSeeding] = useState(false);
   const [seedingCorpus, setSeedingCorpus] = useState(false);
+  const [batchProgress, setBatchProgress] = useState('');
   const [importingUrl, setImportingUrl] = useState(false);
   const [loadingCatalogId, setLoadingCatalogId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const cancelBatchRef = useRef(false);
 
   const [adminKey, setAdminKey] = useState(() => getStoredAdminKey());
   const [activeDomainFilter, setActiveDomainFilter] = useState('');
-  const [catalog, setCatalog] = useState<OfficialCatalogItem[]>([]);
+  const [allCatalog, setAllCatalog] = useState<OfficialCatalogItem[]>([]);
 
   const [importUrl, setImportUrl] = useState('');
   const [urlSoHieu, setUrlSoHieu] = useState('');
@@ -104,18 +106,30 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
 
   const domainNameById = new Map(domains.map((d) => [d.domain_id, d.name]));
 
-  async function refreshCatalog(domainId = activeDomainFilter) {
+  async function refreshCatalog(): Promise<OfficialCatalogItem[]> {
     try {
-      const items = await fetchOfficialCatalog(domainId);
-      setCatalog(items);
+      const items = await fetchOfficialCatalog('');
+      setAllCatalog(items);
+      return items;
     } catch {
       // ignore background catalog errors when backend offline
+      return allCatalog;
     }
   }
 
   useEffect(() => {
-    void refreshCatalog(activeDomainFilter);
-  }, [activeDomainFilter, documents.length]);
+    void refreshCatalog();
+  }, [documents.length]);
+
+  const catalog = activeDomainFilter
+    ? allCatalog.filter((c) => c.domain_id === activeDomainFilter)
+    : allCatalog;
+  const missingCatalogItems = allCatalog.filter((item) => !item.already_loaded);
+  const loadedSoHieuSet = new Set(documents.map((d) => d.so_hieu.trim().toUpperCase()));
+  const missingOfflineBase =
+    !loadedSoHieuSet.has('168/2024/NĐ-CP') || !loadedSoHieuSet.has('100/2019/NĐ-CP');
+  const allLoaded =
+    allCatalog.length > 0 && missingCatalogItems.length === 0 && !missingOfflineBase;
 
   const filteredDocuments = activeDomainFilter
     ? documents.filter((d) => d.linh_vuc === activeDomainFilter)
@@ -152,20 +166,84 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
     }
   }
 
-  async function handleSeedCorpus() {
+  async function handleSeedAllDomains() {
+    cancelBatchRef.current = false;
     setSeedingCorpus(true);
+    setBatchProgress('');
     setError('');
     setMessage('');
+
+    let succeededCount = 0;
+    const failedList: string[] = [];
+    let cancelled = false;
+
     try {
-      const seeded = await seedOfficialCorpus();
-      await onRefresh();
-      await refreshCatalog();
-      setMessage(
-        `Đã nạp thành công ${seeded.length} văn bản toàn văn nhóm Giao thông vận tải từ Công báo Chính phủ (36/2024, 168/2024, 238/2026, 151/2024 và 100/2019 hết hiệu lực).`
-      );
+      let latestCatalog = allCatalog;
+      if (missingOfflineBase) {
+        setBatchProgress('Đang nạp cụm văn bản nền tảng có sẵn (offline)...');
+        await seedOfficialCorpus();
+        await onRefresh();
+        latestCatalog = await refreshCatalog();
+      } else if (latestCatalog.length === 0) {
+        latestCatalog = await refreshCatalog();
+      }
+
+      const remaining = latestCatalog.filter((item) => !item.already_loaded);
+      for (let idx = 0; idx < remaining.length; idx += 1) {
+        if (cancelBatchRef.current) {
+          cancelled = true;
+          break;
+        }
+        const item = remaining[idx];
+        const domName = domainNameById.get(item.domain_id) ?? item.domain_id;
+        setBatchProgress(
+          `Đang tải và nạp (${idx + 1}/${remaining.length}): ${item.so_hieu} · ${domName}...`
+        );
+        try {
+          await importDocumentFromUrl({
+            url: item.url,
+            so_hieu: item.so_hieu,
+            ten_van_ban: item.ten_van_ban,
+            loai_van_ban: item.loai_van_ban,
+            linh_vuc: item.domain_id,
+            ngay_ban_hanh: item.ngay_ban_hanh,
+            ngay_hieu_luc: item.ngay_hieu_luc,
+            trang_thai: item.trang_thai,
+            replace_existing: false,
+          });
+          succeededCount += 1;
+        } catch {
+          failedList.push(item.so_hieu);
+        }
+        await onRefresh();
+        await refreshCatalog();
+      }
+
+      if (failedList.length > 0) {
+        setError(
+          `Một số văn bản chưa tải được từ cổng Công báo (${failedList.length}): ${failedList.join(', ')}. Bạn có thể bấm lại hoặc tải riêng từng mục bên dưới.`
+        );
+      }
+
+      if (cancelled) {
+        setMessage(
+          `Đã dừng nạp hàng loạt. Đã nạp bổ sung ${succeededCount} văn bản trong lượt này.`
+        );
+      } else if (remaining.length === 0 && !missingOfflineBase) {
+        setMessage(
+          `Kho đã có đầy đủ ${allCatalog.length}/${allCatalog.length} văn bản trong danh mục chính thống của cả 6 lĩnh vực.`
+        );
+      } else {
+        setMessage(
+          `Hoàn tất nạp danh mục 6 lĩnh vực: đã bổ sung ${succeededCount}/${remaining.length} văn bản còn thiếu${
+            missingOfflineBase ? ' (kèm cụm nền tảng offline)' : ''
+          }.`
+        );
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Lỗi nạp bộ văn bản pháp luật thực tế.');
+      setError(err instanceof Error ? err.message : 'Lỗi nạp toàn bộ danh mục 6 lĩnh vực.');
     } finally {
+      setBatchProgress('');
       setSeedingCorpus(false);
     }
   }
@@ -360,19 +438,49 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
               className="inline-flex items-center justify-center gap-2 rounded border border-line-strong bg-surface px-3.5 py-2 text-xs font-semibold text-ink transition hover:border-navy hover:text-navy disabled:opacity-50"
             >
               {seeding && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Nạp mẫu nhanh (2 trích đoạn)
+              Nạp mẫu kiểm thử (2 trích đoạn)
             </button>
-            <button
-              type="button"
-              onClick={() => void handleSeedCorpus()}
-              disabled={seeding || seedingCorpus}
-              className="inline-flex items-center justify-center gap-2 rounded bg-navy-btn px-4 py-2 text-xs font-semibold text-white transition hover:bg-navy-btn-hover disabled:opacity-50"
-            >
-              {seedingCorpus && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Nạp sẵn cụm Giao thông (5 VB)
-            </button>
+            {allLoaded && !seedingCorpus ? (
+              <button
+                type="button"
+                disabled
+                className="inline-flex items-center justify-center gap-2 rounded border border-moss/40 bg-surface px-4 py-2 text-xs font-semibold text-moss"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-moss" />
+                Đã đủ 6 lĩnh vực ({allCatalog.length}/{allCatalog.length} danh mục)
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleSeedAllDomains()}
+                disabled={seeding || seedingCorpus}
+                className="inline-flex items-center justify-center gap-2 rounded bg-navy-btn px-4 py-2 text-xs font-semibold text-white transition hover:bg-navy-btn-hover disabled:opacity-50"
+              >
+                {seedingCorpus && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {allCatalog.length > 0 && missingCatalogItems.length > 0
+                  ? `Nạp toàn bộ 6 lĩnh vực (${missingCatalogItems.length} VB còn thiếu)`
+                  : 'Nạp toàn bộ 6 lĩnh vực'}
+              </button>
+            )}
+            {seedingCorpus && (
+              <button
+                type="button"
+                onClick={() => {
+                  cancelBatchRef.current = true;
+                }}
+                className="inline-flex items-center justify-center rounded border border-line-strong bg-surface px-3.5 py-2 text-xs font-semibold text-ink-2 transition hover:border-burgundy hover:text-burgundy"
+              >
+                Dừng nạp
+              </button>
+            )}
           </div>
         </div>
+        {batchProgress && (
+          <div className="flex items-center gap-2 border-t border-line pt-2.5 text-xs text-ink-2">
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-navy" />
+            <span>{batchProgress}</span>
+          </div>
+        )}
       </section>
 
       {error && (
