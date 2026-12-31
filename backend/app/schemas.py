@@ -165,3 +165,21 @@ class HealthResponse(BaseModel):
     document_count: int
     structure_chunk_count: int
     fixed_chunk_count: int
+
+class EvalMetricSet(BaseModel):
+    recall_at_5: float = 0.0
+    mrr: float = 0.0
+    ndcg_at_5: float = 0.0
+    refusal_accuracy: float = 0.0
+    avg_latency_ms: float = 0.0
+    # Tùy chọn — tự động hiển thị trên UI khi run_ablation.py bổ sung chỉ số Generation
+    faithfulness: float | None = None
+    answer_relevancy: float | None = None
+    citation_accuracy: float | None = None
+
+
+class EvalResultsResponse(BaseModel):
+    dataset: str
+    num_questions: int
+    updated_at: str
+    results: dict[str, EvalMetricSet]
