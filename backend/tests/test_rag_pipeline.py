@@ -1995,3 +1995,232 @@ def test_seed_official_corpus_skips_existing_so_hieu_by_default(tmp_path: Path, 
     by_so_hieu = {d.so_hieu: d for d in result}
     assert by_so_hieu["168/2024/NĐ-CP"].filename == "existing_168.txt"
     assert by_so_hieu["99/2025/NĐ-CP"].filename == "doc_b.txt"
+
+
+def test_api_search_endpoint_retrieval_only_and_zero_llm_calls(tmp_path: Path, monkeypatch):
+    import app.main as main_mod
+
+    isolated_settings = Settings(
+        sqlite_path=str(tmp_path / "search_api.db"),
+        vector_backend="memory",
+        embedding_provider="local_hash",
+        reranker_provider="lexical",
+        llm_provider="mock",
+        tavily_api_key="",
+        serper_api_key="",
+        brave_search_api_key="",
+    )
+    monkeypatch.setattr(main_mod, "settings", isolated_settings)
+
+    app = create_app()
+    with TestClient(app) as client:
+        seed_resp = client.post("/api/documents/seed-sample")
+        assert seed_resp.status_code == 200
+
+        def _forbid_llm(*args, **kwargs):
+            raise AssertionError("LLM must not be called by /api/search")
+
+        monkeypatch.setattr(app.state.pipeline.llm, "generate_answer_with_meta", _forbid_llm)
+        monkeypatch.setattr(app.state.pipeline.llm, "generate_answer", _forbid_llm)
+
+        r_ok = client.post(
+            "/api/search",
+            json={"query": "vượt đèn đỏ xe mô tô", "only_effective": True, "top_k": 5},
+        )
+        assert r_ok.status_code == 200
+        body = r_ok.json()
+        assert body["total"] >= 1
+        assert body["latency_ms"] >= 0
+        assert all(c["so_hieu"] == "168/2024/NĐ-CP" for c in body["citations"])
+
+        r_match_type = client.post(
+            "/api/search",
+            json={
+                "query": "vượt đèn đỏ xe mô tô",
+                "loai_van_ban": "Nghị định",
+                "only_effective": True,
+                "top_k": 5,
+            },
+        )
+        assert r_match_type.status_code == 200
+        assert r_match_type.json()["total"] >= 1
+
+        r_miss_type = client.post(
+            "/api/search",
+            json={
+                "query": "vượt đèn đỏ xe mô tô",
+                "loai_van_ban": "Luật",
+                "only_effective": True,
+                "top_k": 5,
+            },
+        )
+        assert r_miss_type.status_code == 200
+        assert r_miss_type.json()["total"] == 0
+        assert r_miss_type.json()["citations"] == []
+
+        r_oos = client.post(
+            "/api/search",
+            json={"query": "thuế du hành vũ trụ ở sao Hỏa", "only_effective": True, "top_k": 5},
+        )
+        assert r_oos.status_code == 200
+        assert r_oos.json()["total"] == 0
+        assert r_oos.json()["citations"] == []
+
+
+def test_api_eval_results_endpoint_statuses(tmp_path: Path, monkeypatch):
+    import json
+    import app.api.routes_eval as routes_eval_mod
+    import app.main as main_mod
+
+    isolated_settings = Settings(
+        sqlite_path=str(tmp_path / "eval_api.db"),
+        vector_backend="memory",
+        embedding_provider="local_hash",
+        reranker_provider="lexical",
+        llm_provider="mock",
+    )
+    monkeypatch.setattr(main_mod, "settings", isolated_settings)
+
+    eval_file = tmp_path / "ablation_results.json"
+    monkeypatch.setattr(routes_eval_mod, "EVAL_RESULTS_PATH", eval_file)
+
+    app = create_app()
+    with TestClient(app) as client:
+        # 1. Thiếu file -> 404
+        r_missing = client.get("/api/eval/results")
+        assert r_missing.status_code == 404
+
+        # 2. JSON lỗi cú pháp -> 500
+        eval_file.write_text("{invalid", encoding="utf-8")
+        r_bad_json = client.get("/api/eval/results")
+        assert r_bad_json.status_code == 500
+
+        # 3. Thiếu trường 'results' -> 422
+        eval_file.write_text(
+            json.dumps({"dataset": "x", "num_questions": 0}),
+            encoding="utf-8",
+        )
+        r_invalid_schema = client.get("/api/eval/results")
+        assert r_invalid_schema.status_code == 422
+
+        # 4. File hợp lệ -> 200 kèm chỉ số tùy chọn
+        eval_file.write_text(
+            json.dumps(
+                {
+                    "dataset": "data/eval/golden_dataset.scenarios.json",
+                    "num_questions": 60,
+                    "results": {
+                        "C1_Naive_Fixed_Vector": {
+                            "recall_at_5": 0.72,
+                            "mrr": 0.61,
+                            "ndcg_at_5": 0.65,
+                            "refusal_accuracy": 0.0,
+                            "avg_latency_ms": 0.5,
+                        },
+                        "C4_Full_Hybrid_Rerank_Decomp": {
+                            "recall_at_5": 0.94,
+                            "mrr": 0.88,
+                            "ndcg_at_5": 0.91,
+                            "refusal_accuracy": 1.0,
+                            "avg_latency_ms": 14.2,
+                            "faithfulness": 0.92,
+                        },
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        r_ok = client.get("/api/eval/results")
+        assert r_ok.status_code == 200
+        payload = r_ok.json()
+        assert payload["dataset"] == "data/eval/golden_dataset.scenarios.json"
+        assert payload["num_questions"] == 60
+        assert payload["updated_at"]
+        c4 = payload["results"]["C4_Full_Hybrid_Rerank_Decomp"]
+        assert c4["refusal_accuracy"] == 1.0
+        assert c4["faithfulness"] == 0.92
+
+
+def test_ablation_doc_aware_hit_and_golden_dataset_valid():
+    import importlib.util
+    import json
+    from app.config import PROJECT_ROOT
+    from app.schemas import RetrievedChunkScore
+
+    ablation_path = PROJECT_ROOT / "eval" / "run_ablation.py"
+    spec = importlib.util.spec_from_file_location("run_ablation_mod", ablation_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    wrong_doc_chunk = RetrievedChunkScore(
+        chunk_id="c1",
+        doc_id="d1",
+        so_hieu="91/2015/QH13",
+        ten_van_ban="Bộ luật Dân sự 2015",
+        dieu="Điều 7",
+        content="[91/2015/QH13 | Điều 7] Nội dung khác.",
+    )
+    right_doc_chunk = RetrievedChunkScore(
+        chunk_id="c2",
+        doc_id="d2",
+        so_hieu="168/2024/NĐ-CP",
+        ten_van_ban="Nghị định 168/2024/NĐ-CP",
+        dieu="Điều 7",
+        content="[168/2024/NĐ-CP | Điều 7] Xử phạt vượt đèn đỏ xe mô tô.",
+    )
+
+    assert mod._extract_article_hit(wrong_doc_chunk, ["Điều 7"], expected_docs=["168/2024/NĐ-CP"]) is None
+    assert mod._extract_article_hit(right_doc_chunk, ["Điều 7"], expected_docs=["168/2024/NĐ-CP"]) == "Điều 7"
+
+    recall, mrr, ndcg = mod._compute_metrics_for_query(
+        [wrong_doc_chunk, right_doc_chunk],
+        ["Điều 7"],
+        k=5,
+        expected_docs=["168/2024/NĐ-CP"],
+    )
+    assert recall == 1.0
+    assert mrr == 0.5
+    assert 0.6 < ndcg < 0.7
+
+    dataset_path = PROJECT_ROOT / "data" / "eval" / "golden_dataset.json"
+    assert dataset_path.exists()
+    dataset = json.loads(dataset_path.read_text(encoding="utf-8"))
+    assert len(dataset) == 60
+    ids = [item["id"] for item in dataset]
+    assert len(set(ids)) == 60
+    assert ids[0] == "S01" and ids[-1] == "S60"
+    in_scope_count = sum(1 for item in dataset if not item.get("should_refuse", False))
+    oos_count = sum(1 for item in dataset if item.get("should_refuse", False))
+    assert in_scope_count >= 40
+    assert oos_count >= 10
+
+
+def test_out_of_vietnam_legal_scope_guard():
+    from app.rag.query_analyzer import is_out_of_vietnam_legal_scope
+
+    assert is_out_of_vietnam_legal_scope(
+        "Quy định tốc độ tối đa trên đường cao tốc Autobahn tại Đức là bao nhiêu km/h?"
+    )
+    assert is_out_of_vietnam_legal_scope(
+        "Thủ tục đăng ký bằng sáng chế tại Hoa Kỳ theo luật USPTO mất bao nhiêu phí?"
+    )
+    assert is_out_of_vietnam_legal_scope(
+        "Cách xin giấy phép nhập cư vĩnh viễn tại Canada theo diện Express Entry?"
+    )
+    assert is_out_of_vietnam_legal_scope(
+        "Tỷ giá USD/VND và lãi suất tiết kiệm ngân hàng hôm nay là bao nhiêu?"
+    )
+    assert is_out_of_vietnam_legal_scope(
+        "Hôm nay thời tiết Hà Nội bao nhiêu độ và ngày mai có mưa không?"
+    )
+
+    assert not is_out_of_vietnam_legal_scope(
+        "Người nước ngoài quá thời hạn tạm trú không tự nguyện xuất cảnh tại Việt Nam có bị buộc xuất cảnh không?"
+    )
+    assert not is_out_of_vietnam_legal_scope(
+        "Điều ước quốc tế Việt Nam ký kết được áp dụng thế nào khi khác luật trong nước?"
+    )
+    assert not is_out_of_vietnam_legal_scope(
+        "Cho bạn vay tiền lãi suất 30%/năm có vượt mức pháp luật cho phép không?"
+    )

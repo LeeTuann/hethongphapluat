@@ -7,6 +7,7 @@ export interface HealthInfo {
   embedding_provider: string;
   reranker_provider: string;
   llm_provider: string;
+  crag_search_provider?: string;
   document_count: number;
   structure_chunk_count: number;
   fixed_chunk_count: number;
@@ -112,6 +113,13 @@ export interface Citation {
   source_url: string;
   excerpt: string;
   score: number;
+}
+
+export interface SearchResponse {
+  query: string;
+  total: number;
+  citations: Citation[];
+  latency_ms: number;
 }
 
 export interface ChatResponse {

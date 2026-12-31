@@ -271,6 +271,12 @@ class RerankerService:
                 raw *= 0.12
             elif q_compounds and not matched_compounds and coverage < 0.25:
                 raw *= 0.22
+            elif (
+                not matched_compounds
+                and bigram_overlap < 0.15
+                and vec_signal < 0.62
+            ):
+                raw *= 0.32
             elif coverage < 0.16 or (
                 len(sub_matches) < 2 and bigram_overlap == 0.0 and not matched_compounds
             ):

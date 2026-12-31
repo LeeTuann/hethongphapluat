@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Loader2 } from 'lucide-react';
 import { runCompare } from '../api';
 import { ChatResponse, CompareResponse, LegalDomainInfo } from '../types';
@@ -164,23 +164,52 @@ export function CompareView({ domains }: { domains: LegalDomainInfo[] }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<CompareResponse | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  function handleCancel() {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setLoading(false);
+  }
 
   async function handleCompare() {
-    if (!query.trim() || loading) return;
+    if (!query.trim()) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setLoading(true);
     setError('');
     try {
-      const data = await runCompare({
-        query: query.trim(),
-        linh_vuc: selectedDomain,
-        only_effective: onlyEffective,
-        top_k: 5,
-      });
-      setResult(data);
+      const data = await runCompare(
+        {
+          query: query.trim(),
+          linh_vuc: selectedDomain,
+          only_effective: onlyEffective,
+          top_k: 5,
+        },
+        controller.signal
+      );
+      if (abortRef.current === controller) {
+        setResult(data);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Lỗi khi chạy so sánh.');
+      if (err instanceof Error && err.name === 'AbortError') {
+        return;
+      }
+      if (abortRef.current === controller) {
+        setError(err instanceof Error ? err.message : 'Lỗi khi chạy so sánh.');
+      }
     } finally {
-      setLoading(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setLoading(false);
+      }
     }
   }
 
@@ -207,15 +236,26 @@ export function CompareView({ domains }: { domains: LegalDomainInfo[] }) {
             }}
             className="min-w-0 flex-1 rounded border border-line-strong bg-surface-input px-3 py-2 text-[13.5px] text-ink focus:border-navy focus:bg-surface focus:outline-none"
           />
-          <button
-            type="button"
-            onClick={() => void handleCompare()}
-            disabled={loading || !query.trim()}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded bg-navy-btn px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-navy-btn-hover disabled:opacity-50"
-          >
-            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-            Chạy đối chứng
-          </button>
+          <div className="flex shrink-0 items-center gap-2 sm:flex-col sm:justify-center">
+            <button
+              type="button"
+              onClick={() => void handleCompare()}
+              disabled={loading || !query.trim()}
+              className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded bg-navy-btn px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-navy-btn-hover disabled:opacity-50"
+            >
+              {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+              Chạy đối chứng
+            </button>
+            {loading && (
+              <button
+                type="button"
+                onClick={handleCancel}
+                className="inline-flex shrink-0 items-center justify-center rounded border border-burgundy/40 px-4 py-2 text-xs font-semibold text-burgundy transition hover:bg-burgundy/10 sm:w-full"
+              >
+                Hủy
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-2">

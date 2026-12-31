@@ -18,7 +18,7 @@ from app.rag.llm import (
     is_ungrounded_llm_answer,
 )
 from app.rag.parser import extract_text_from_bytes
-from app.rag.query_analyzer import QueryAnalyzer
+from app.rag.query_analyzer import QueryAnalyzer, is_out_of_vietnam_legal_scope
 from app.rag.reranker import RerankerService
 from app.rag.retriever import HybridRetriever
 from app.rag.tokenizer import (
@@ -36,6 +36,8 @@ from app.schemas import (
     DocumentImportUrlRequest,
     DocumentInfo,
     RetrievedChunkScore,
+    SearchRequest,
+    SearchResponse,
     TrangThaiHieuLuc,
 )
 
@@ -437,6 +439,19 @@ class LegalRAGPipeline:
         )
 
         if not is_scenario or len(sub_queries) <= 1:
+            if len(sub_queries) == 1 and sub_queries[0].strip() != query.strip():
+                merged_single: list[RetrievedChunkScore] = []
+                for chunk in full_scored:
+                    f_score = chunk.rerank_score
+                    s_score = best_sub_scores.get(chunk.chunk_id, 0.0)
+                    eff = (
+                        max(f_score, round(0.85 * s_score + 0.15 * f_score, 4))
+                        if s_score > 0.0
+                        else f_score
+                    )
+                    merged_single.append(chunk.model_copy(update={"rerank_score": eff}))
+                merged_single.sort(key=lambda x: (x.rerank_score, x.rrf_score), reverse=True)
+                return is_scenario, sub_queries, merged_single[:top_k]
             return is_scenario, sub_queries, full_scored[:top_k]
 
         # Với tình huống đa ý định, kết hợp điểm câu hỏi gốc với điểm sub-query độc lập
@@ -570,6 +585,39 @@ class LegalRAGPipeline:
                     "naive",
                     False,
                     False,
+                    [request.query],
+                    answer_text,
+                    latency_ms,
+                )
+            return resp
+
+        if is_out_of_vietnam_legal_scope(request.query):
+            used_crag = False
+            answer_text = REFUSAL_MESSAGE
+            if enable_crag:
+                used_crag, crag_text = await self._run_crag_with_timeout(request.query)
+                answer_text = crag_text
+
+            latency_ms = round((time.perf_counter() - start) * 1000, 2)
+            resp = ChatResponse(
+                answer=answer_text,
+                mode="hybrid",
+                refused=not used_crag,
+                used_crag=used_crag,
+                is_scenario=False,
+                sub_queries=[request.query],
+                citations=[],
+                retrieved_chunks=[],
+                latency_ms=latency_ms,
+                llm_provider=self.llm.provider,
+            )
+            if log:
+                await asyncio.to_thread(
+                    self.store.log_chat,
+                    request.query,
+                    "hybrid",
+                    not used_crag,
+                    used_crag,
                     [request.query],
                     answer_text,
                     latency_ms,
@@ -712,6 +760,38 @@ class LegalRAGPipeline:
                 latency_ms,
             )
         return resp
+
+    async def search(self, request: SearchRequest) -> SearchResponse:
+        """Tra cứu điều khoản thuần Hybrid Retrieval + Rerank, không gọi LLM và không ghi chat_logs."""
+        start = time.perf_counter()
+        if is_out_of_vietnam_legal_scope(request.query):
+            return SearchResponse(
+                query=request.query,
+                total=0,
+                citations=[],
+                latency_ms=round((time.perf_counter() - start) * 1000, 2),
+            )
+        doc_type_filter = request.loai_van_ban.strip().lower()
+        fetch_k = min(24, max(request.top_k * 3, 12)) if doc_type_filter else request.top_k
+        _, _, chunks = await self._retrieve_and_rerank_hybrid(
+            request.query, request.only_effective, fetch_k, request.linh_vuc
+        )
+        filtered = [c for c in chunks if c.rerank_score >= 0.08]
+        if doc_type_filter:
+            docs = await asyncio.to_thread(self.store.list_documents, request.linh_vuc or None)
+            allowed_doc_ids = {
+                d.doc_id for d in docs if d.loai_van_ban.strip().lower() == doc_type_filter
+            }
+            filtered = [c for c in filtered if c.doc_id in allowed_doc_ids]
+        filtered = filtered[: request.top_k]
+        citations = self._to_citations(filtered, expand_parent=True)
+        latency_ms = round((time.perf_counter() - start) * 1000, 2)
+        return SearchResponse(
+            query=request.query,
+            total=len(citations),
+            citations=citations,
+            latency_ms=latency_ms,
+        )
 
     async def compare(
         self, query: str, only_effective: bool = True, top_k: int = 5, linh_vuc: str = ""
