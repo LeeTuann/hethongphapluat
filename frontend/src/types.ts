@@ -133,3 +133,21 @@ export interface CompareResponse {
   naive: ChatResponse;
   hybrid: ChatResponse;
 }
+
+export interface EvalMetricSet {
+  recall_at_5: number;
+  mrr: number;
+  ndcg_at_5: number;
+  refusal_accuracy: number;
+  avg_latency_ms: number;
+  faithfulness?: number | null;
+  answer_relevancy?: number | null;
+  citation_accuracy?: number | null;
+}
+
+export interface EvalResultsResponse {
+  dataset: string;
+  num_questions: number;
+  updated_at: string;
+  results: Record<string, EvalMetricSet>;
+}
