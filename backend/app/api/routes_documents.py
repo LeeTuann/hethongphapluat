@@ -100,9 +100,9 @@ def seed_sample_documents(request: Request) -> list[DocumentInfo]:
     response_model=list[DocumentInfo],
     dependencies=[Depends(verify_admin_key)],
 )
-def seed_official_corpus(request: Request) -> list[DocumentInfo]:
+async def seed_official_corpus(request: Request) -> list[DocumentInfo]:
     try:
-        return request.app.state.pipeline.seed_official_corpus()
+        return await asyncio.to_thread(request.app.state.pipeline.seed_official_corpus)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -112,11 +112,11 @@ def seed_official_corpus(request: Request) -> list[DocumentInfo]:
     response_model=DocumentInfo,
     dependencies=[Depends(verify_admin_key)],
 )
-def import_document_from_url(
+async def import_document_from_url(
     payload: DocumentImportUrlRequest, request: Request
 ) -> DocumentInfo:
     try:
-        return request.app.state.pipeline.import_from_url(payload)
+        return await asyncio.to_thread(request.app.state.pipeline.import_from_url, payload)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except sqlite3.IntegrityError as exc:

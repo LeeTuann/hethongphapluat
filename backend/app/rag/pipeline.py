@@ -167,7 +167,7 @@ class LegalRAGPipeline:
             replace_existing=req.replace_existing,
         )
 
-    def seed_official_corpus(self) -> list[DocumentInfo]:
+    def seed_official_corpus(self, replace_existing: bool = False) -> list[DocumentInfo]:
         """Nạp trọn bộ văn bản pháp luật toàn văn chính thống từ data/raw/corpus/manifest.json."""
         corpus_dir = PROJECT_ROOT / "data" / "raw" / "corpus"
         manifest_path = corpus_dir / "manifest.json"
@@ -184,8 +184,13 @@ class LegalRAGPipeline:
             fpath = corpus_dir / fname
             if not fpath.exists():
                 continue
+            so_hieu = str(entry["so_hieu"])
+            existing = self.store.find_document_by_so_hieu(so_hieu)
+            if existing is not None and not replace_existing:
+                docs.append(existing)
+                continue
             meta = DocumentCreateMeta(
-                so_hieu=str(entry["so_hieu"]),
+                so_hieu=so_hieu,
                 ten_van_ban=str(entry["ten_van_ban"]),
                 loai_van_ban=str(entry.get("loai_van_ban", "Nghị định")),
                 linh_vuc=normalize_domain_id(str(entry.get("linh_vuc", DEFAULT_DOMAIN_ID))),
@@ -196,7 +201,7 @@ class LegalRAGPipeline:
                 source_url=str(entry.get("source_url", "https://congbao.chinhphu.vn")),
             )
             text = fpath.read_text(encoding="utf-8")
-            docs.append(self.ingest_text(fname, text, meta, replace_existing=True))
+            docs.append(self.ingest_text(fname, text, meta, replace_existing=replace_existing))
         return docs
 
     def seed_sample_documents(self) -> list[DocumentInfo]:

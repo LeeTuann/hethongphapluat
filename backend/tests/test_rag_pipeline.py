@@ -23,6 +23,9 @@ def _make_pipeline(tmp_path: Path) -> LegalRAGPipeline:
         embedding_provider="local_hash",
         reranker_provider="lexical",
         llm_provider="mock",
+        tavily_api_key="",
+        serper_api_key="",
+        brave_search_api_key="",
     )
     store = MetadataStore(settings.resolve_sqlite_path())
     pipeline = LegalRAGPipeline(settings=settings, store=store)
@@ -1334,7 +1337,14 @@ def test_crag_grounding_extracts_official_urls_and_handles_timeout_safely():
     import types
     from app.rag.llm import LLMService, REFUSAL_MESSAGE
 
-    svc = LLMService(Settings(llm_provider="mock"))
+    svc = LLMService(
+        Settings(
+            llm_provider="mock",
+            tavily_api_key="",
+            serper_api_key="",
+            brave_search_api_key="",
+        )
+    )
 
     class FakeModelsOK:
         def generate_content(self, model, contents, config):
@@ -1859,7 +1869,9 @@ def test_crag_serper_fallback_and_health_provider_field(tmp_path: Path, monkeypa
         embedding_provider="local_hash",
         reranker_provider="lexical",
         llm_provider="mock",
+        tavily_api_key="",
         serper_api_key="serper-test-key",
+        brave_search_api_key="",
     )
 
     class FakeSerperResp:
@@ -1920,3 +1932,66 @@ def test_crag_web_search_still_refuses_fictional_query_when_llm_marks_ungrounded
     ok, msg = svc.generate_crag_answer("Thuế du hành vũ trụ ở sao Hỏa là bao nhiêu?")
     assert ok is False
     assert msg == REFUSAL_MESSAGE
+
+
+def test_seed_official_corpus_skips_existing_so_hieu_by_default(tmp_path: Path, monkeypatch):
+    import json
+    import app.rag.pipeline as pipeline_mod
+
+    fake_root = tmp_path / "fake_proj"
+    corpus_dir = fake_root / "data" / "raw" / "corpus"
+    corpus_dir.mkdir(parents=True)
+    (corpus_dir / "doc_a.txt").write_text(
+        "Điều 1. Nội dung mới từ file corpus A dài đủ để nạp thử nghiệm.", encoding="utf-8"
+    )
+    (corpus_dir / "doc_b.txt").write_text(
+        "Điều 1. Nội dung văn bản B mới nạp lần đầu dài đủ để nạp thử nghiệm.", encoding="utf-8"
+    )
+    (corpus_dir / "manifest.json").write_text(
+        json.dumps(
+            [
+                {
+                    "filename": "doc_a.txt",
+                    "so_hieu": "168/2024/NĐ-CP",
+                    "ten_van_ban": "NĐ 168 mới",
+                    "linh_vuc": "giao_thong",
+                },
+                {
+                    "filename": "doc_b.txt",
+                    "so_hieu": "99/2025/NĐ-CP",
+                    "ten_van_ban": "NĐ 99 mới",
+                    "linh_vuc": "hanh_chinh",
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(pipeline_mod, "PROJECT_ROOT", fake_root)
+
+    settings = Settings(
+        sqlite_path=str(tmp_path / "seed_corpus.db"),
+        vector_backend="memory",
+        embedding_provider="local_hash",
+        reranker_provider="lexical",
+        llm_provider="mock",
+    )
+    store = MetadataStore(settings.resolve_sqlite_path())
+    pipeline = LegalRAGPipeline(settings=settings, store=store)
+
+    # Nạp sẵn 168/2024 với tên file khác -> seed_official_corpus() mặc định phải giữ nguyên
+    pipeline.ingest_text(
+        "existing_168.txt",
+        "Điều 1. Bản 168/2024/NĐ-CP đã nạp sẵn từ trước có đủ nội dung.",
+        DocumentCreateMeta(
+            so_hieu="168/2024/NĐ-CP",
+            ten_van_ban="NĐ 168 đã có",
+            linh_vuc="giao_thong",
+            trang_thai="con_hieu_luc",
+        ),
+    )
+
+    result = pipeline.seed_official_corpus()
+    by_so_hieu = {d.so_hieu: d for d in result}
+    assert by_so_hieu["168/2024/NĐ-CP"].filename == "existing_168.txt"
+    assert by_so_hieu["99/2025/NĐ-CP"].filename == "doc_b.txt"
