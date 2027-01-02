@@ -151,3 +151,24 @@ export interface EvalResultsResponse {
   updated_at: string;
   results: Record<string, EvalMetricSet>;
 }
+
+export interface SyncRunInfo {
+  sync_id: number;
+  trigger: string;
+  status: string;
+  checked_at: string;
+  added_count: number;
+  skipped_count: number;
+  failed_count: number;
+  summary: string;
+  details_json: string;
+}
+
+export interface SyncStatusResponse {
+  enabled: boolean;
+  interval_hours: number;
+  max_new_docs: number;
+  running: boolean;
+  last_run: SyncRunInfo | null;
+  recent_runs: SyncRunInfo[];
+}

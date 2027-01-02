@@ -1,14 +1,16 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
-import { ExternalLink, Eye, KeyRound, Loader2, Trash2, UploadCloud } from 'lucide-react';
+import { ExternalLink, Eye, KeyRound, Loader2, RefreshCw, Trash2, UploadCloud } from 'lucide-react';
 import {
   deleteDocument,
   fetchDocumentChunks,
   fetchOfficialCatalog,
+  fetchSyncStatus,
   getStoredAdminKey,
   importDocumentFromUrl,
   seedOfficialCorpus,
   seedSampleDocuments,
   setStoredAdminKey,
+  triggerOfficialSync,
   updateDocumentStatus,
   uploadDocument,
 } from '../api';
@@ -17,6 +19,7 @@ import {
   DocumentInfo,
   LegalDomainInfo,
   OfficialCatalogItem,
+  SyncStatusResponse,
   TrangThaiHieuLuc,
 } from '../types';
 
@@ -70,6 +73,8 @@ function StatusButton({
 export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewProps) {
   const [seeding, setSeeding] = useState(false);
   const [seedingCorpus, setSeedingCorpus] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatusResponse | null>(null);
   const [batchProgress, setBatchProgress] = useState('');
   const [importingUrl, setImportingUrl] = useState(false);
   const [loadingCatalogId, setLoadingCatalogId] = useState<string | null>(null);
@@ -117,8 +122,18 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
     }
   }
 
+  async function refreshSyncStatus(): Promise<void> {
+    try {
+      const status = await fetchSyncStatus();
+      setSyncStatus(status);
+    } catch {
+      // ignore when backend does not expose sync endpoint yet
+    }
+  }
+
   useEffect(() => {
     void refreshCatalog();
+    void refreshSyncStatus();
   }, [documents.length]);
 
   const catalog = activeDomainFilter
@@ -145,6 +160,23 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
     if (domainId) {
       setUrlLinhVuc(domainId);
       setLinhVuc(domainId);
+    }
+  }
+
+  async function handleSyncOfficial() {
+    setSyncing(true);
+    setError('');
+    setMessage('');
+    try {
+      const run = await triggerOfficialSync(true);
+      await onRefresh();
+      await refreshCatalog();
+      await refreshSyncStatus();
+      setMessage(`Đồng bộ Công báo Chính phủ hoàn tất: ${run.summary}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Lỗi đồng bộ Công báo Chính phủ.');
+    } finally {
+      setSyncing(false);
     }
   }
 
@@ -433,6 +465,15 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-2.5">
             <button
               type="button"
+              onClick={() => void handleSyncOfficial()}
+              disabled={syncing || seeding || seedingCorpus}
+              className="inline-flex items-center justify-center gap-2 rounded border border-navy/40 bg-surface-tint px-3.5 py-2 text-xs font-semibold text-navy transition hover:border-navy disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+              {syncing ? 'Đang đồng bộ...' : 'Đồng bộ Công báo ngay'}
+            </button>
+            <button
+              type="button"
               onClick={() => void handleSeed()}
               disabled={seeding || seedingCorpus}
               className="inline-flex items-center justify-center gap-2 rounded border border-line-strong bg-surface px-3.5 py-2 text-xs font-semibold text-ink transition hover:border-navy hover:text-navy disabled:opacity-50"
@@ -475,6 +516,26 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
             )}
           </div>
         </div>
+        {syncStatus && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5 text-[11.5px] text-ink-muted">
+            <span className="inline-flex items-center gap-2">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  syncStatus.enabled ? 'bg-moss' : 'bg-line-strong'
+                }`}
+              />
+              {syncStatus.enabled
+                ? `Tự động quét Công báo: BẬT (mỗi ${syncStatus.interval_hours} giờ, tối đa ${syncStatus.max_new_docs} VB mới/lượt)`
+                : 'Tự động quét Công báo: TẮT (bật bằng AUTO_SYNC_ENABLED=true trong .env)'}
+            </span>
+            {syncStatus.last_run && (
+              <span className="tabular-nums text-ink-2">
+                Lần gần nhất: {new Date(syncStatus.last_run.checked_at).toLocaleString('vi-VN')} ·{' '}
+                {syncStatus.last_run.summary}
+              </span>
+            )}
+          </div>
+        )}
         {batchProgress && (
           <div className="flex items-center gap-2 border-t border-line pt-2.5 text-xs text-ink-2">
             <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-navy" />
