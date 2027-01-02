@@ -1,17 +1,19 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, Moon, Scale, Sun } from 'lucide-react';
+import { Moon, Sun } from 'lucide-react';
+import canPhapLyIcon from './assets/can-phap-ly.svg';
+import sachMoIcon from './assets/sach-mo.svg';
 import { fetchDocuments, fetchHealth, fetchLegalDomains } from './api';
-import { AnalyzeView } from './components/AnalyzeView';
 import { ChatView } from './components/ChatView';
 import { CompareView } from './components/CompareView';
 import { DocumentsView } from './components/DocumentsView';
-import { HomeView } from './components/HomeView';
+import { EvalDashboardView } from './components/EvalDashboardView';
+import { HomeView, NavTab } from './components/HomeView';
+import { LibraryView } from './components/LibraryView';
+import { ScenarioView } from './components/ScenarioView';
 import { SearchView } from './components/SearchView';
-import { DocumentInfo, HealthInfo, LegalDomainInfo } from './types';
+import { Citation, DocumentInfo, HealthInfo, LegalDomainInfo } from './types';
 
-export type TabKey = 'home' | 'search' | 'analyze' | 'chat' | 'compare' | 'documents';
-
-interface NavIntent {
+interface SearchIntent {
   query?: string;
   domain?: string;
   onlyEffective?: boolean;
@@ -19,13 +21,24 @@ interface NavIntent {
   seq: number;
 }
 
+interface ChatIntent {
+  query?: string;
+  domain?: string;
+  citations?: Citation[];
+  answer?: string;
+  autoRun?: boolean;
+  seq: number;
+}
+
 export default function App() {
-  const [tab, setTab] = useState<TabKey>('home');
+  const [tab, setTab] = useState<NavTab>('home');
   const [health, setHealth] = useState<HealthInfo | null>(null);
   const [documents, setDocuments] = useState<DocumentInfo[]>([]);
   const [domains, setDomains] = useState<LegalDomainInfo[]>([]);
   const [apiError, setApiError] = useState('');
-  const [navIntent, setNavIntent] = useState<NavIntent>({ seq: 0 });
+  const [searchIntent, setSearchIntent] = useState<SearchIntent>({ seq: 0 });
+  const [chatIntent, setChatIntent] = useState<ChatIntent>({ seq: 0 });
+
   const [theme, setTheme] = useState<'light' | 'dark'>(() =>
     typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
       ? 'dark'
@@ -66,27 +79,45 @@ export default function App() {
   }, []);
 
   function navigateTo(
-    target: TabKey,
-    opts?: { query?: string; domain?: string; onlyEffective?: boolean; autoRun?: boolean }
+    target: NavTab,
+    opts?: {
+      query?: string;
+      domain?: string;
+      onlyEffective?: boolean;
+      autoRun?: boolean;
+      citations?: Citation[];
+      answer?: string;
+    }
   ) {
-    if (opts) {
-      setNavIntent((prev) => ({
+    if (target === 'search' && opts) {
+      setSearchIntent((prev) => ({
         query: opts.query,
         domain: opts.domain,
         onlyEffective: opts.onlyEffective,
         autoRun: opts.autoRun,
         seq: prev.seq + 1,
       }));
+    } else if (target === 'chat' && opts) {
+      setChatIntent((prev) => ({
+        query: opts.query,
+        domain: opts.domain,
+        citations: opts.citations,
+        answer: opts.answer,
+        autoRun: opts.autoRun,
+        seq: prev.seq + 1,
+      }));
     }
     setTab(target);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  const navItems: Array<{ key: TabKey; label: string }> = [
+  const navItems: Array<{ key: NavTab; label: string }> = [
     { key: 'home', label: 'Trang chủ' },
     { key: 'search', label: 'Tra cứu văn bản' },
-    { key: 'analyze', label: 'Phân tích tình huống' },
+    { key: 'scenario', label: 'Phân tích tình huống' },
     { key: 'chat', label: 'Hỏi đáp' },
     { key: 'compare', label: 'Đối chứng kỹ thuật' },
+    { key: 'eval', label: 'Đánh giá' },
   ];
 
   const docCount = health?.document_count ?? documents.length;
@@ -94,59 +125,74 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen flex-col overflow-x-clip bg-paper text-ink transition-colors duration-150">
-      <div className="h-[3px] w-full shrink-0 bg-navy-btn" />
-
-      <header className="sticky top-0 z-30 border-b border-line bg-surface">
-        <div className="mx-auto flex h-14 max-w-[1360px] items-center justify-between gap-2 px-3.5 sm:h-16 sm:gap-4 sm:px-6 lg:px-10 xl:px-12">
+      {/* Top Figma sticky header */}
+      <header className="sticky top-0 z-40 border-b border-line bg-surface">
+        <div className="h-[3px] w-full bg-navy-btn" />
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-2 px-3.5 sm:h-[64px] sm:gap-4 sm:px-6 lg:px-10 xl:px-12">
+          {/* Brand */}
           <button
             type="button"
-            onClick={() => setTab('home')}
+            onClick={() => navigateTo('home')}
             className="flex min-w-0 shrink-0 items-center gap-2.5 text-left transition hover:opacity-90 sm:gap-3"
           >
-            <div className="flex h-8 w-8 items-center justify-center rounded border border-navy text-navy sm:h-9 sm:w-9">
-              <Scale className="h-4 w-4 sm:h-5 sm:w-5" strokeWidth={1.7} />
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-[4px] border-[1.5px] border-navy sm:size-[34px]">
+              <img
+                src={canPhapLyIcon}
+                alt=""
+                className="size-[18px] dark:brightness-0 dark:invert sm:size-5"
+              />
             </div>
             <div>
-              <div className="font-serif text-lg font-bold leading-none tracking-tight text-navy sm:text-xl">
+              <p className="font-serif-legal text-lg font-bold leading-5 text-navy sm:text-[19px] sm:leading-6">
                 Luật Việt
-              </div>
-              <div className="mt-0.5 hidden text-[9.5px] font-semibold uppercase tracking-[0.11em] text-ink-muted sm:block">
+              </p>
+              <p className="hidden text-[9px] font-semibold uppercase tracking-[0.12em] text-ink-muted sm:block">
                 Cổng tra cứu pháp luật Việt Nam
-              </div>
+              </p>
             </div>
           </button>
 
-          <nav className="hidden h-full items-center gap-6 xl:flex xl:gap-7">
-            {navItems.map(({ key, label }) => {
-              const active = tab === key;
+          {/* Desktop nav (xl+ so narrow laptops never clip right buttons) */}
+          <nav className="hidden h-full items-center gap-5 xl:flex xl:gap-6">
+            {navItems.map((item) => {
+              const active = tab === item.key;
               return (
                 <button
-                  key={key}
+                  key={item.key}
                   type="button"
-                  onClick={() => setTab(key)}
-                  className={`inline-flex h-full items-center whitespace-nowrap border-b-2 text-[13.5px] transition ${
+                  onClick={() => navigateTo(item.key)}
+                  className={`inline-flex h-full items-center whitespace-nowrap border-b-2 text-[13px] font-semibold transition ${
                     active
-                      ? 'border-navy font-semibold text-navy'
-                      : 'border-transparent font-medium text-ink-2 hover:border-line-strong hover:text-navy'
+                      ? 'border-navy text-navy'
+                      : 'border-transparent text-ink-2 hover:border-line-strong hover:text-navy'
                   }`}
                 >
-                  {label}
+                  {item.label}
                 </button>
               );
             })}
           </nav>
 
+          {/* Top-right actions: Kho văn bản + Theme toggle */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
-              onClick={() => setTab('documents')}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded border px-2.5 py-1.5 text-xs font-medium transition sm:gap-2 sm:px-3 sm:text-[12.5px] ${
-                tab === 'documents'
+              onClick={() => navigateTo('library')}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-[4px] border px-2.5 py-1.5 text-xs font-semibold transition sm:gap-2 sm:px-3 sm:text-[12.5px] ${
+                tab === 'library' || tab === 'admin'
                   ? 'border-navy-btn bg-navy-btn text-white'
                   : 'border-line-strong bg-surface text-ink-2 hover:border-navy hover:text-navy'
               }`}
             >
-              <BookOpen className="h-3.5 w-3.5" strokeWidth={1.8} />
+              <img
+                src={sachMoIcon}
+                alt=""
+                className={`size-3.5 ${
+                  tab === 'library' || tab === 'admin'
+                    ? 'brightness-0 invert'
+                    : 'dark:brightness-0 dark:invert'
+                }`}
+              />
               <span className="whitespace-nowrap">
                 <span className="hidden sm:inline">Kho văn bản</span>
                 <span className="sm:hidden">Kho</span>{' '}
@@ -161,16 +207,16 @@ export default function App() {
                 theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'
               }
               title={theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded border border-line-strong bg-surface px-2 py-1.5 text-xs font-medium text-ink-2 transition hover:border-navy hover:text-navy sm:px-2.5 sm:text-[12.5px]"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-[4px] border border-line-strong bg-surface px-2 py-1.5 text-xs font-semibold text-ink-2 transition hover:border-navy hover:text-navy sm:px-2.5 sm:text-[12.5px]"
             >
               {theme === 'dark' ? (
                 <>
-                  <Sun className="h-3.5 w-3.5 text-brass" strokeWidth={1.9} />
+                  <Sun className="size-3.5 text-brass" strokeWidth={1.9} />
                   <span className="hidden sm:inline">Sáng</span>
                 </>
               ) : (
                 <>
-                  <Moon className="h-3.5 w-3.5" strokeWidth={1.9} />
+                  <Moon className="size-3.5" strokeWidth={1.9} />
                   <span className="hidden sm:inline">Tối</span>
                 </>
               )}
@@ -178,105 +224,108 @@ export default function App() {
           </div>
         </div>
 
-        {/* Tablet & mobile navigation */}
+        {/* Tablet & mobile scrollable nav */}
         <nav className="flex gap-4 overflow-x-auto border-t border-line px-3.5 sm:gap-6 sm:px-6 lg:px-10 xl:hidden">
-          {navItems.map(({ key, label }) => {
-            const active = tab === key;
+          {navItems.map((item) => {
+            const active = tab === item.key;
             return (
               <button
-                key={key}
+                key={item.key}
                 type="button"
-                onClick={() => setTab(key)}
-                className={`whitespace-nowrap border-b-2 py-2.5 text-[12.5px] sm:text-[13px] ${
-                  active
-                    ? 'border-navy font-semibold text-navy'
-                    : 'border-transparent font-medium text-ink-2'
+                onClick={() => navigateTo(item.key)}
+                className={`whitespace-nowrap border-b-2 py-2.5 text-[12.5px] font-semibold sm:text-[13px] ${
+                  active ? 'border-navy text-navy' : 'border-transparent text-ink-2'
                 }`}
               >
-                {label}
+                {item.label}
               </button>
             );
           })}
         </nav>
       </header>
 
+      {/* Non-blocking backend notice */}
       {apiError && (
-        <div className="mx-auto mt-4 w-full max-w-[1360px] px-3.5 sm:px-6 lg:px-10 xl:px-12">
-          <div className="border-l-[3px] border-burgundy bg-surface px-4 py-3 text-sm text-burgundy shadow-sm">
-            {apiError}
+        <div className="border-b border-burgundy/30 bg-surface-warm px-3.5 py-2 text-xs text-burgundy sm:px-6 lg:px-10 xl:px-12">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2">
+            <span>{apiError}</span>
+            <button
+              type="button"
+              onClick={() => void refreshAll()}
+              className="font-semibold underline hover:text-navy"
+            >
+              Thử kết nối lại
+            </button>
           </div>
         </div>
       )}
 
-      <div className="flex flex-1 flex-col">
+      {/* Main 8-screen content */}
+      <main className="flex flex-1 flex-col">
         {tab === 'home' && (
           <HomeView
             documents={documents}
             domains={domains}
-            structureChunkCount={chunkCount}
-            onSearch={(query, onlyEffective) =>
-              navigateTo('search', { query, onlyEffective, autoRun: true })
-            }
-            onOpenDomain={(domainId) =>
-              navigateTo('search', { domain: domainId, query: '', autoRun: false })
-            }
-            onNavigate={(target) => navigateTo(target)}
+            chunkCount={chunkCount}
+            onNavigate={navigateTo}
           />
         )}
-
         {tab === 'search' && (
-          <main className="mx-auto w-full max-w-[1360px] flex-1 px-3.5 py-5 sm:px-6 sm:py-7 lg:px-10 xl:px-12">
-            <SearchView
-              documents={documents}
-              domains={domains}
-              intent={navIntent}
-              onAskQuestion={(query, domain) =>
-                navigateTo('chat', { query, domain, autoRun: true })
-              }
-            />
-          </main>
+          <SearchView
+            documents={documents}
+            domains={domains}
+            intent={searchIntent}
+            onAskQuestion={(q, domain) => navigateTo('chat', { query: q, domain, autoRun: true })}
+          />
         )}
-
-        {tab === 'analyze' && (
-          <main className="mx-auto w-full max-w-[1360px] flex-1 px-3.5 py-5 sm:px-6 sm:py-7 lg:px-10 xl:px-12">
-            <AnalyzeView domains={domains} hasDocuments={documents.length > 0} onGoToDocuments={() => setTab('documents')} />
-          </main>
+        {tab === 'scenario' && (
+          <ScenarioView
+            domains={domains}
+            hasDocuments={documents.length > 0}
+            onGoToDocuments={() => navigateTo('admin')}
+            onViewCitationInChat={(q, domain, citations, answer) =>
+              navigateTo('chat', { query: q, domain, citations, answer, autoRun: false })
+            }
+          />
         )}
-
         {tab === 'chat' && (
-          <main className="mx-auto w-full max-w-[1360px] flex-1 px-3.5 py-5 sm:px-6 sm:py-7 lg:px-10 xl:px-12">
-            <ChatView
-              domains={domains}
-              hasDocuments={documents.length > 0}
-              intent={navIntent}
-              onGoToDocuments={() => setTab('documents')}
-            />
-          </main>
+          <ChatView
+            domains={domains}
+            hasDocuments={documents.length > 0}
+            intent={chatIntent}
+            onGoToDocuments={() => navigateTo('admin')}
+          />
         )}
-
-        {tab === 'compare' && (
-          <main className="mx-auto w-full max-w-[1360px] flex-1 px-3.5 py-5 sm:px-6 sm:py-7 lg:px-10 xl:px-12">
-            <CompareView domains={domains} />
-          </main>
+        {tab === 'compare' && <CompareView domains={domains} />}
+        {tab === 'eval' && <EvalDashboardView />}
+        {tab === 'library' && (
+          <LibraryView
+            documents={documents}
+            domains={domains}
+            onGoToAdmin={() => navigateTo('admin')}
+          />
         )}
-
-        {tab === 'documents' && (
-          <main className="mx-auto w-full max-w-[1360px] flex-1 px-3.5 py-5 sm:px-6 sm:py-7 lg:px-10 xl:px-12">
-            <DocumentsView documents={documents} domains={domains} onRefresh={refreshAll} />
-          </main>
+        {tab === 'admin' && (
+          <DocumentsView
+            documents={documents}
+            domains={domains}
+            onRefresh={refreshAll}
+            onGoToLibrary={() => navigateTo('library')}
+          />
         )}
-      </div>
+      </main>
 
+      {/* Footer */}
       <footer className="mt-auto border-t border-line bg-surface">
-        <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-2 px-3.5 py-3 text-xs text-ink-muted sm:px-6 lg:px-10 xl:px-12">
-          <span>
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-3.5 py-3.5 text-[11.5px] text-ink-muted sm:px-6 lg:px-10 xl:px-12">
+          <p>
             Nội dung phục vụ tra cứu và đối chiếu căn cứ ban đầu, không thay thế ý kiến tư vấn pháp
             lý chính thức.
-          </span>
-          <span className="tabular-nums text-ink-2">
+          </p>
+          <p className="tabular-nums text-ink-2">
             Nguồn: Công báo Chính phủ · {domains.length || 6} lĩnh vực · {docCount} văn bản
             {chunkCount > 0 ? ` · ${chunkCount.toLocaleString('vi-VN')} điều khoản` : ''}
-          </span>
+          </p>
         </div>
       </footer>
     </div>

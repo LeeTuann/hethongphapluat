@@ -3,6 +3,7 @@ import { Check, ExternalLink, Loader2 } from 'lucide-react';
 import { sendChat } from '../api';
 import { ChatResponse, Citation, LegalDomainInfo } from '../types';
 import { MarkdownText } from './MarkdownText';
+import { PageHeader } from './PageHeader';
 
 const SAMPLE_PROMPTS = [
   {
@@ -65,6 +66,8 @@ const SAMPLE_PROMPTS = [
 interface ChatIntent {
   query?: string;
   domain?: string;
+  citations?: Citation[];
+  answer?: string;
   autoRun?: boolean;
   seq: number;
 }
@@ -171,7 +174,24 @@ export function ChatView({ domains, hasDocuments, intent, onGoToDocuments }: Cha
       if (intent.domain !== undefined) setSelectedDomain(intent.domain);
       if (intent.query) {
         setQuery(intent.query);
-        if (intent.autoRun) {
+        if (intent.answer) {
+          setSubmittedQuery(intent.query);
+          setResponse({
+            answer: intent.answer,
+            mode: 'hybrid',
+            refused: false,
+            used_crag: false,
+            is_scenario: true,
+            sub_queries: [],
+            citations: intent.citations ?? [],
+            retrieved_chunks: [],
+            latency_ms: 0,
+            llm_provider: 'hybrid',
+            disclaimer:
+              'Lưu ý: Thông tin chỉ mang tính chất hỗ trợ tra cứu và đối chiếu căn cứ pháp lý sơ bộ, không thay thế tư vấn pháp lý chính thức của luật sư hoặc cơ quan có thẩm quyền.',
+          });
+          setSelectedCitation(intent.citations?.[0] ?? null);
+        } else if (intent.autoRun) {
           void handleSubmit(intent.query, intent.domain ?? '');
         }
       }
@@ -179,20 +199,14 @@ export function ChatView({ domains, hasDocuments, intent, onGoToDocuments }: Cha
   }, [intent]);
 
   return (
-    <div className="space-y-5">
-      <div>
-        <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-brass">
-          Mục 03 · Hỏi đáp pháp luật
-        </div>
-        <h1 className="mt-1 font-serif text-2xl font-bold leading-tight tracking-tight text-ink sm:text-[32px]">
-          Giải đáp kèm nguyên văn điều khoản
-        </h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Bấm vào ký hiệu trích dẫn [1], [2] trong phần trả lời để mở đúng đoạn nguyên văn
-          <span className="hidden lg:inline"> ở khung bên phải</span>
-          <span className="lg:hidden"> ngay bên dưới</span>.
-        </p>
-      </div>
+    <div className="flex flex-1 flex-col">
+      <PageHeader
+        eyebrow="MỤC 03 · HỎI ĐÁP PHÁP LUẬT"
+        title="Giải đáp kèm nguyên văn điều khoản"
+        description="Bấm vào ký hiệu trích dẫn [1], [2] trong phần trả lời để mở đúng đoạn nguyên văn đối chiếu trực tiếp."
+      />
+
+      <div className="mx-auto w-full max-w-[1440px] flex-1 space-y-5 px-3.5 py-5 sm:px-6 sm:py-6 lg:px-10 xl:px-12">
 
       {!hasDocuments && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-l-[3px] border-brass bg-surface-warm px-4 py-3 text-sm text-ink-2">
@@ -507,6 +521,7 @@ export function ChatView({ domains, hasDocuments, intent, onGoToDocuments }: Cha
             )}
           </div>
         </aside>
+      </div>
       </div>
     </div>
   );

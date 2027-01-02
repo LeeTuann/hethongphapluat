@@ -1,7 +1,9 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
-import { ArrowRight, ExternalLink, Loader2, Search } from 'lucide-react';
-import { sendChat } from '../api';
+import { ArrowRight, ExternalLink, Loader2, Search, SlidersHorizontal } from 'lucide-react';
+import kinhLupIcon from '../assets/kinh-lup.svg';
+import { searchClauses } from '../api';
 import { Citation, DocumentInfo, LegalDomainInfo } from '../types';
+import { PageHeader } from './PageHeader';
 
 interface SearchIntent {
   query?: string;
@@ -56,45 +58,80 @@ export function SearchView({ documents, domains, intent, onAskQuestion }: Search
   const [results, setResults] = useState<Citation[]>([]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [lastSearchedQuery, setLastSearchedQuery] = useState('');
+  const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const handledSeqRef = useRef<number>(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   const docTypes = Array.from(new Set(documents.map((d) => d.loai_van_ban))).sort();
   const domainNameById = new Map(domains.map((d) => [d.domain_id, d.name]));
 
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  function handleCancel() {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setLoading(false);
+  }
+
   async function runSearch(
     qOverride?: string,
     domainOverride?: string,
-    effOverride?: EffectiveMode
+    effOverride?: EffectiveMode,
+    docTypeOverride?: string
   ) {
+    abortRef.current?.abort();
     const q = (qOverride ?? query).trim();
     const lv = domainOverride !== undefined ? domainOverride : selectedDomain;
     const eff = effOverride ?? effectiveMode;
+    const dt = docTypeOverride !== undefined ? docTypeOverride : docType;
     if (!q) {
+      abortRef.current = null;
+      setLoading(false);
       setHasSearched(false);
       setResults([]);
       setLastSearchedQuery('');
+      setLatencyMs(null);
       return;
     }
+    const controller = new AbortController();
+    abortRef.current = controller;
     setLoading(true);
     setError('');
     setExpandedId(null);
     try {
-      const data = await sendChat({
-        query: q,
-        mode: 'hybrid',
-        linh_vuc: lv,
-        only_effective: eff === 'only_effective',
-        enable_crag: false,
-        top_k: 8,
-      });
-      setResults(data.citations);
-      setHasSearched(true);
-      setLastSearchedQuery(q);
+      const data = await searchClauses(
+        {
+          query: q,
+          linh_vuc: lv,
+          loai_van_ban: dt,
+          only_effective: eff === 'only_effective',
+          top_k: 8,
+        },
+        controller.signal
+      );
+      if (abortRef.current === controller) {
+        setResults(data.citations);
+        setLatencyMs(data.latency_ms);
+        setHasSearched(true);
+        setLastSearchedQuery(q);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Có lỗi xảy ra khi tìm kiếm.');
+      if (err instanceof Error && err.name === 'AbortError') {
+        return;
+      }
+      if (abortRef.current === controller) {
+        setError(err instanceof Error ? err.message : 'Có lỗi xảy ra khi tìm kiếm.');
+      }
     } finally {
-      setLoading(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setLoading(false);
+      }
     }
   }
 
@@ -128,7 +165,7 @@ export function SearchView({ documents, domains, intent, onAskQuestion }: Search
     setDocType('');
     setEffectiveMode('only_effective');
     if (hasSearched && lastSearchedQuery) {
-      void runSearch(lastSearchedQuery, '', 'only_effective');
+      void runSearch(lastSearchedQuery, '', 'only_effective', '');
     }
   }
 
@@ -148,67 +185,77 @@ export function SearchView({ documents, domains, intent, onAskQuestion }: Search
   });
 
   return (
-    <div className="space-y-5">
-      <div>
-        <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-brass">
-          Mục 01 · Cơ sở dữ liệu
-        </div>
-        <h1 className="mt-1 font-serif text-2xl font-bold leading-tight tracking-tight text-ink sm:text-[32px]">
-          Tra cứu văn bản pháp luật
-        </h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Tìm theo số hiệu, tên điều khoản hoặc mô tả nội dung quy định trên {domains.length || 6}{' '}
-          lĩnh vực pháp luật Việt Nam.
-        </p>
-      </div>
+    <div className="flex flex-1 flex-col">
+      <PageHeader
+        eyebrow="MỤC 01 · CƠ SỞ DỮ LIỆU"
+        title="Tra cứu văn bản pháp luật"
+        description={`Tìm theo số hiệu, tên điều khoản hoặc mô tả nội dung quy định trên ${domains.length || 6} lĩnh vực pháp luật Việt Nam.`}
+      />
 
-      <form
-        onSubmit={handleSubmit}
-        className="flex flex-col gap-2 rounded border border-line-strong bg-surface p-2 sm:flex-row sm:items-center sm:p-1.5 sm:pl-4"
-      >
-        <div className="flex min-w-0 flex-1 items-center gap-2 px-2 sm:px-0">
-          <Search className="h-4 w-4 shrink-0 text-ink-muted" strokeWidth={1.8} />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Nhập số hiệu, từ khóa hoặc câu hỏi điều khoản cần tìm..."
-            className="min-w-0 flex-1 bg-transparent py-2 text-[14.5px] text-ink placeholder:text-ink-muted focus:outline-none"
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={loading}
-          className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded bg-navy-btn px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-navy-btn-hover disabled:opacity-60 sm:w-auto"
+      <div className="mx-auto w-full max-w-[1440px] flex-1 space-y-5 px-3.5 py-5 sm:px-6 sm:py-6 lg:px-10 xl:px-12">
+        <form
+          onSubmit={handleSubmit}
+          className="flex flex-col gap-2 rounded-[8px] border border-line-strong bg-surface p-2 sm:flex-row sm:items-center sm:p-1.5 sm:pl-4"
         >
-          {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-          Tìm kiếm
-        </button>
-      </form>
+          <div className="flex min-w-0 flex-1 items-center gap-2 px-2 sm:px-0">
+            <img
+              src={kinhLupIcon}
+              alt=""
+              className="size-4 shrink-0 opacity-75 dark:brightness-0 dark:invert"
+            />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Nhập số hiệu, từ khóa hoặc câu hỏi điều khoản cần tìm..."
+              className="min-w-0 flex-1 bg-transparent py-2 text-[14.5px] text-ink placeholder:text-ink-muted focus:outline-none"
+            />
+          </div>
+          <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto">
+            {loading && (
+              <button
+                type="button"
+                onClick={handleCancel}
+                className="inline-flex shrink-0 items-center justify-center rounded-[4px] border border-burgundy/40 px-3.5 py-2.5 text-sm font-semibold text-burgundy transition hover:bg-burgundy/10"
+              >
+                Hủy
+              </button>
+            )}
+            <button
+              type="submit"
+              disabled={loading}
+              className="inline-flex flex-1 shrink-0 items-center justify-center gap-2 rounded-[4px] bg-navy-btn px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-navy-btn-hover disabled:opacity-60 sm:flex-none"
+            >
+              {loading && <Loader2 className="size-4 animate-spin" />}
+              Tìm kiếm
+            </button>
+          </div>
+        </form>
 
-      <div className="grid grid-cols-1 gap-6 pt-1 lg:grid-cols-[260px_1fr] lg:gap-8">
-        {/* Mobile collapsible filter trigger */}
-        <button
-          type="button"
-          onClick={() => setMobileFiltersOpen((prev) => !prev)}
-          className="flex items-center justify-between rounded border border-line-strong bg-surface px-3.5 py-2.5 text-xs font-semibold text-ink lg:hidden"
-        >
-          <span>
-            Bộ lọc
-            {selectedDomain
-              ? ` · ${domainNameById.get(selectedDomain) ?? selectedDomain}`
-              : ' · Tất cả lĩnh vực'}
-            {docType ? ` · ${docType}` : ''}
-          </span>
-          <span className="text-navy">{mobileFiltersOpen ? 'Thu gọn' : 'Mở'}</span>
-        </button>
+        <div className="grid grid-cols-1 gap-5 pt-1 lg:grid-cols-[260px_1fr] lg:gap-7">
+          {/* Mobile collapsible filter trigger */}
+          <button
+            type="button"
+            onClick={() => setMobileFiltersOpen((prev) => !prev)}
+            className="flex items-center justify-between rounded-[8px] border border-line-strong bg-surface px-3.5 py-2.5 text-xs font-semibold text-ink lg:hidden"
+          >
+            <span className="inline-flex items-center gap-2">
+              <SlidersHorizontal className="size-3.5 text-navy" />
+              Bộ lọc
+              {selectedDomain
+                ? ` · ${domainNameById.get(selectedDomain) ?? selectedDomain}`
+                : ' · Tất cả lĩnh vực'}
+              {docType ? ` · ${docType}` : ''}
+            </span>
+            <span className="text-navy">{mobileFiltersOpen ? 'Thu gọn' : 'Mở'}</span>
+          </button>
 
-        {/* Sidebar filter */}
-        <aside
-          className={`${
-            mobileFiltersOpen ? 'block' : 'hidden'
-          } space-y-5 border-b border-line pb-5 lg:block lg:border-b-0 lg:border-r lg:pb-0 lg:pr-6`}
-        >
+          {/* Sidebar filter */}
+          <aside
+            className={`${
+              mobileFiltersOpen ? 'block' : 'hidden'
+            } h-fit space-y-5 rounded-[12px] border border-line bg-surface p-5 lg:block`}
+          >
           <div>
             <div className="mb-2.5 text-[11px] font-bold uppercase tracking-[0.09em] text-ink-muted">
               Lĩnh vực pháp luật
@@ -307,7 +354,13 @@ export function SearchView({ documents, domains, intent, onAskQuestion }: Search
             </div>
             <select
               value={docType}
-              onChange={(e) => setDocType(e.target.value)}
+              onChange={(e) => {
+                const nextDocType = e.target.value;
+                setDocType(nextDocType);
+                if (hasSearched && lastSearchedQuery) {
+                  void runSearch(lastSearchedQuery, selectedDomain, effectiveMode, nextDocType);
+                }
+              }}
               className="w-full rounded border border-line-strong bg-surface px-2.5 py-2 text-[13px] text-ink focus:border-navy focus:outline-none"
             >
               <option value="">Tất cả loại văn bản</option>
@@ -345,6 +398,9 @@ export function SearchView({ documents, domains, intent, onAskQuestion }: Search
                     ? ` thuộc lĩnh vực ${domainNameById.get(selectedDomain) ?? selectedDomain}`
                     : ''}
                   {effectiveMode === 'only_effective' ? ' (ẩn văn bản hết hiệu lực)' : ''}
+                  {latencyMs !== null && (
+                    <span className="ml-2 font-mono text-xs text-ink-muted">· {latencyMs} ms</span>
+                  )}
                 </span>
                 <button
                   type="button"
@@ -485,6 +541,7 @@ export function SearchView({ documents, domains, intent, onAskQuestion }: Search
             </>
           )}
         </section>
+      </div>
       </div>
     </div>
   );

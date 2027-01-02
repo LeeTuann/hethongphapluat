@@ -116,6 +116,21 @@ class Citation(BaseModel):
     score: float = 0.0
 
 
+class SearchRequest(BaseModel):
+    query: str = Field(..., min_length=2, max_length=3000)
+    linh_vuc: str = ""
+    loai_van_ban: str = ""
+    only_effective: bool = True
+    top_k: int = Field(default=8, ge=1, le=20)
+
+
+class SearchResponse(BaseModel):
+    query: str
+    total: int = 0
+    citations: list[Citation] = Field(default_factory=list)
+    latency_ms: float = 0.0
+
+
 class ChatRequest(BaseModel):
     query: str = Field(..., min_length=2, max_length=3000)
     mode: SearchMode = "hybrid"
