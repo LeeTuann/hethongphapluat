@@ -362,7 +362,9 @@ def _collect_attachment_urls(tree, raw_html: str, page_url: str) -> tuple[list[s
         if low.endswith(".docx"):
             seen.add(validated)
             docx_urls.append(validated)
-        elif low.endswith(".pdf") or is_congbao_blob:
+        elif low.endswith(".pdf") or (
+            is_congbao_blob and not low.endswith((".doc", ".zip", ".rar", ".xls", ".xlsx"))
+        ):
             seen.add(validated)
             pdf_urls.append(validated)
 

@@ -1,5 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { ExternalLink, Eye, KeyRound, Loader2, RefreshCw, Trash2, UploadCloud } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Eye, KeyRound, Loader2, Trash2, UploadCloud } from 'lucide-react';
+import { PageHeader } from './PageHeader';
 import {
   deleteDocument,
   fetchDocumentChunks,
@@ -29,6 +31,7 @@ interface DocumentsViewProps {
   documents: DocumentInfo[];
   domains: LegalDomainInfo[];
   onRefresh: () => Promise<void>;
+  onGoToLibrary?: () => void;
 }
 
 function StatusButton({
@@ -70,7 +73,7 @@ function StatusButton({
   );
 }
 
-export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewProps) {
+export function DocumentsView({ documents, domains, onRefresh, onGoToLibrary }: DocumentsViewProps) {
   const [seeding, setSeeding] = useState(false);
   const [seedingCorpus, setSeedingCorpus] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -432,19 +435,25 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
     'w-full rounded border border-line-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-navy focus:outline-none';
 
   return (
-    <div className="space-y-6">
-      <div>
-        <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-brass">
-          Quản trị kho dữ liệu
-        </div>
-        <h1 className="mt-1 font-serif text-2xl font-bold leading-tight tracking-tight text-ink sm:text-[32px]">
-          Quản trị văn bản pháp luật
-        </h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Nạp từ Công báo Chính phủ, dán URL chính thống hoặc tải file .docx, .pdf, .txt, .md kèm
-          thông tin hiệu lực.
-        </p>
-      </div>
+    <div className="flex flex-1 flex-col">
+      <PageHeader
+        eyebrow="MỤC 07 · QUẢN TRỊ KHO DỮ LIỆU"
+        title="Quản trị văn bản pháp luật"
+        description="Nạp toàn bộ 6 lĩnh vực từ Công báo Chính phủ, dán URL chính thống hoặc tải file .docx, .pdf, .txt, .md kèm thông tin hiệu lực."
+        action={
+          onGoToLibrary && (
+            <button
+              type="button"
+              onClick={onGoToLibrary}
+              className="inline-flex items-center gap-2 rounded-[4px] border border-white/30 bg-white/10 px-4 py-2 text-xs font-semibold text-white transition hover:border-gold hover:bg-white/15 hover:text-gold"
+            >
+              <ArrowLeft className="size-3.5" /> Về Kho văn bản
+            </button>
+          )
+        }
+      />
+
+      <div className="mx-auto w-full max-w-[1440px] flex-1 space-y-6 px-3.5 py-5 sm:px-6 sm:py-6 lg:px-10 xl:px-12">
 
       {/* Toolbar */}
       <section className="space-y-3 rounded-[5px] border border-line bg-surface p-4 sm:p-5">
@@ -1065,6 +1074,7 @@ export function DocumentsView({ documents, domains, onRefresh }: DocumentsViewPr
           </div>
         </section>
       )}
+      </div>
     </div>
   );
 }

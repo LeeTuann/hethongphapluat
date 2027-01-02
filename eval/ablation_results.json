@@ -1,34 +1,39 @@
 {
-  "dataset": "data\\eval\\golden_dataset.sample.json",
-  "num_questions": 10,
+  "dataset": "data/eval/golden_dataset.json",
+  "num_questions": 60,
+  "corpus": "sqlite:legal_rag.db",
+  "document_count": 21,
+  "embedding": "local_onnx",
+  "reranker": "lexical",
+  "threshold": 0.22,
   "results": {
     "C1_Naive_Fixed_Vector": {
-      "recall_at_5": 0.9583,
-      "mrr": 0.75,
-      "ndcg_at_5": 0.8029,
+      "recall_at_5": 0.1354,
+      "mrr": 0.1361,
+      "ndcg_at_5": 0.1233,
       "refusal_accuracy": 0.0,
-      "avg_latency_ms": 0.48
+      "avg_latency_ms": 10.71
     },
     "C2_Structure_Vector": {
-      "recall_at_5": 1.0,
-      "mrr": 0.9375,
-      "ndcg_at_5": 0.9321,
+      "recall_at_5": 0.3333,
+      "mrr": 0.2281,
+      "ndcg_at_5": 0.245,
       "refusal_accuracy": 0.0,
-      "avg_latency_ms": 0.38
+      "avg_latency_ms": 9.66
     },
     "C3_Structure_Hybrid_RRF": {
-      "recall_at_5": 1.0,
-      "mrr": 0.9375,
-      "ndcg_at_5": 0.9498,
+      "recall_at_5": 0.6424,
+      "mrr": 0.4667,
+      "ndcg_at_5": 0.4986,
       "refusal_accuracy": 0.0,
-      "avg_latency_ms": 0.74
+      "avg_latency_ms": 89.52
     },
     "C4_Full_Hybrid_Rerank_Decomp": {
-      "recall_at_5": 1.0,
-      "mrr": 0.9375,
-      "ndcg_at_5": 0.9539,
+      "recall_at_5": 0.8194,
+      "mrr": 0.7253,
+      "ndcg_at_5": 0.7296,
       "refusal_accuracy": 1.0,
-      "avg_latency_ms": 13.87
+      "avg_latency_ms": 160.55
     }
   }
 }

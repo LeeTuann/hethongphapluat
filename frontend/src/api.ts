@@ -11,8 +11,15 @@ import {
   SearchMode,
   SyncRunInfo,
   SyncStatusResponse,
+  SearchResponse,
   TrangThaiHieuLuc,
 } from './types';
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
+
+function apiUrl(path: string): string {
+  return `${API_BASE}${path}`;
+}
 
 const ADMIN_KEY_STORAGE = 'vn_legal_admin_key';
 
@@ -60,26 +67,26 @@ async function handleJson<T>(res: Response): Promise<T> {
 }
 
 export async function fetchHealth(): Promise<HealthInfo> {
-  return handleJson(await fetch('/api/health'));
+  return handleJson(await fetch(apiUrl('/api/health')));
 }
 
 export async function fetchLegalDomains(): Promise<LegalDomainInfo[]> {
-  return handleJson(await fetch('/api/documents/domains'));
+  return handleJson(await fetch(apiUrl('/api/documents/domains')));
 }
 
 export async function fetchOfficialCatalog(linhVuc = ''): Promise<OfficialCatalogItem[]> {
   const qs = linhVuc ? `?linh_vuc=${encodeURIComponent(linhVuc)}` : '';
-  return handleJson(await fetch(`/api/documents/catalog${qs}`));
+  return handleJson(await fetch(apiUrl(`/api/documents/catalog${qs}`)));
 }
 
 export async function fetchDocuments(linhVuc = ''): Promise<DocumentInfo[]> {
   const qs = linhVuc ? `?linh_vuc=${encodeURIComponent(linhVuc)}` : '';
-  return handleJson(await fetch(`/api/documents${qs}`));
+  return handleJson(await fetch(apiUrl(`/api/documents${qs}`)));
 }
 
 export async function seedSampleDocuments(): Promise<DocumentInfo[]> {
   return handleJson(
-    await fetch('/api/documents/seed-sample', {
+    await fetch(apiUrl('/api/documents/seed-sample'), {
       method: 'POST',
       headers: buildAdminHeaders(),
     })
@@ -88,7 +95,7 @@ export async function seedSampleDocuments(): Promise<DocumentInfo[]> {
 
 export async function seedOfficialCorpus(): Promise<DocumentInfo[]> {
   return handleJson(
-    await fetch('/api/documents/seed-corpus', {
+    await fetch(apiUrl('/api/documents/seed-corpus'), {
       method: 'POST',
       headers: buildAdminHeaders(),
     })
@@ -99,7 +106,7 @@ export async function importDocumentFromUrl(
   payload: DocumentImportUrlPayload
 ): Promise<DocumentInfo> {
   return handleJson(
-    await fetch('/api/documents/import-url', {
+    await fetch(apiUrl('/api/documents/import-url'), {
       method: 'POST',
       headers: buildAdminHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload),
@@ -109,7 +116,7 @@ export async function importDocumentFromUrl(
 
 export async function uploadDocument(formData: FormData): Promise<DocumentInfo> {
   return handleJson(
-    await fetch('/api/documents/upload', {
+    await fetch(apiUrl('/api/documents/upload'), {
       method: 'POST',
       headers: buildAdminHeaders(),
       body: formData,
@@ -123,7 +130,7 @@ export async function updateDocumentStatus(
   van_ban_thay_the = ''
 ): Promise<DocumentInfo> {
   return handleJson(
-    await fetch(`/api/documents/${docId}/status`, {
+    await fetch(apiUrl(`/api/documents/${docId}/status`), {
       method: 'PATCH',
       headers: buildAdminHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ trang_thai, van_ban_thay_the }),
@@ -133,7 +140,7 @@ export async function updateDocumentStatus(
 
 export async function deleteDocument(docId: string): Promise<void> {
   await handleJson(
-    await fetch(`/api/documents/${docId}`, {
+    await fetch(apiUrl(`/api/documents/${docId}`), {
       method: 'DELETE',
       headers: buildAdminHeaders(),
     })
@@ -144,7 +151,7 @@ export async function fetchDocumentChunks(
   docId: string,
   strategy: 'structure' | 'fixed'
 ): Promise<ChunkItem[]> {
-  return handleJson(await fetch(`/api/documents/${docId}/chunks?strategy=${strategy}`));
+  return handleJson(await fetch(apiUrl(`/api/documents/${docId}/chunks?strategy=${strategy}`)));
 }
 
 const TIMEOUT_ERROR_MESSAGE =
@@ -188,6 +195,30 @@ async function fetchWithTimeout(
   }
 }
 
+export async function searchClauses(
+  params: {
+    query: string;
+    linh_vuc?: string;
+    loai_van_ban?: string;
+    only_effective: boolean;
+    top_k?: number;
+  },
+  signal?: AbortSignal
+): Promise<SearchResponse> {
+  return handleJson(
+    await fetchWithTimeout(
+      apiUrl('/api/search'),
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      },
+      15000,
+      signal
+    )
+  );
+}
+
 export async function sendChat(
   params: {
     query: string;
@@ -201,7 +232,7 @@ export async function sendChat(
 ): Promise<ChatResponse> {
   return handleJson(
     await fetchWithTimeout(
-      '/api/chat',
+      apiUrl('/api/chat'),
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -224,7 +255,7 @@ export async function runCompare(
 ): Promise<CompareResponse> {
   return handleJson(
     await fetchWithTimeout(
-      '/api/compare',
+      apiUrl('/api/compare'),
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -254,5 +285,7 @@ export async function triggerOfficialSync(checkPortal = true): Promise<SyncRunIn
       { method: 'POST', headers: buildAdminHeaders() },
       240000
     )
+  return handleJson(
+    await fetchWithTimeout(apiUrl('/api/eval/results'), { method: 'GET' }, 15000, signal)
   );
 }

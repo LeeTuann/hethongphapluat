@@ -116,6 +116,21 @@ class Citation(BaseModel):
     score: float = 0.0
 
 
+class SearchRequest(BaseModel):
+    query: str = Field(..., min_length=2, max_length=3000)
+    linh_vuc: str = ""
+    loai_van_ban: str = ""
+    only_effective: bool = True
+    top_k: int = Field(default=8, ge=1, le=20)
+
+
+class SearchResponse(BaseModel):
+    query: str
+    total: int = 0
+    citations: list[Citation] = Field(default_factory=list)
+    latency_ms: float = 0.0
+
+
 class ChatRequest(BaseModel):
     query: str = Field(..., min_length=2, max_length=3000)
     mode: SearchMode = "hybrid"
@@ -183,3 +198,24 @@ class EvalResultsResponse(BaseModel):
     num_questions: int
     updated_at: str
     results: dict[str, EvalMetricSet]
+
+
+class SyncRunInfo(BaseModel):
+    sync_id: int
+    trigger: str
+    status: str
+    checked_at: str
+    added_count: int
+    skipped_count: int
+    failed_count: int
+    summary: str
+    details_json: str = "{}"
+
+
+class SyncStatusResponse(BaseModel):
+    enabled: bool
+    interval_hours: float
+    max_new_docs: int
+    running: bool
+    last_run: SyncRunInfo | None = None
+    recent_runs: list[SyncRunInfo] = Field(default_factory=list)

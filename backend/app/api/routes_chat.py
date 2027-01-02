@@ -1,8 +1,20 @@
 from fastapi import APIRouter, Request
 
-from app.schemas import ChatRequest, ChatResponse, CompareRequest, CompareResponse
+from app.schemas import (
+    ChatRequest,
+    ChatResponse,
+    CompareRequest,
+    CompareResponse,
+    SearchRequest,
+    SearchResponse,
+)
 
 router = APIRouter(tags=["Chat & Compare"])
+
+
+@router.post("/search", response_model=SearchResponse)
+async def search_clauses(payload: SearchRequest, request: Request) -> SearchResponse:
+    return await request.app.state.pipeline.search(payload)
 
 
 @router.post("/chat", response_model=ChatResponse)

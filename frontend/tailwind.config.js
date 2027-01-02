@@ -22,6 +22,7 @@ export default {
           'btn-hover': 'rgb(var(--c-navy-btn-hover) / <alpha-value>)',
         },
         brass: 'rgb(var(--c-brass) / <alpha-value>)',
+        gold: '#d9a441',
         moss: 'rgb(var(--c-moss) / <alpha-value>)',
         burgundy: 'rgb(var(--c-burgundy) / <alpha-value>)',
         line: {
@@ -35,8 +36,8 @@ export default {
         },
       },
       fontFamily: {
-        serif: ['Cambria', '"Times New Roman"', 'Georgia', 'serif'],
-        sans: ['"Segoe UI"', 'system-ui', '-apple-system', 'sans-serif'],
+        serif: ['"Noto Serif"', 'Cambria', '"Times New Roman"', 'Georgia', 'serif'],
+        sans: ['Inter', '"Segoe UI"', 'system-ui', '-apple-system', 'sans-serif'],
       },
     },
   },

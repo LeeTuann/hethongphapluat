@@ -74,6 +74,10 @@ class Settings(BaseSettings):
     parent_context_max_chars: int = 2400
     enable_crag_default: bool = False
 
+    auto_sync_enabled: bool = False
+    auto_sync_interval_hours: float = 12.0
+    auto_sync_max_new_docs: int = 5
+
     def resolve_sqlite_path(self) -> Path:
         path = Path(self.sqlite_path)
         if not path.is_absolute():
