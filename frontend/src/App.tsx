@@ -7,12 +7,16 @@ import { ChatView } from './components/ChatView';
 import { CompareView } from './components/CompareView';
 import { DocumentsView } from './components/DocumentsView';
 import { EvalDashboardView } from './components/EvalDashboardView';
+import { HomeView } from './components/HomeView';
 import { HomeView, NavTab } from './components/HomeView';
 import { LibraryView } from './components/LibraryView';
 import { ScenarioView } from './components/ScenarioView';
 import { SearchView } from './components/SearchView';
 import { Citation, DocumentInfo, HealthInfo, LegalDomainInfo } from './types';
 
+export type TabKey = 'home' | 'search' | 'analyze' | 'chat' | 'compare' | 'eval' | 'documents';
+
+interface NavIntent {
 interface SearchIntent {
   query?: string;
   domain?: string;
@@ -152,6 +156,9 @@ export default function App() {
             </div>
           </button>
 
+          <nav className="hidden h-full items-center gap-5 xl:flex xl:gap-6">
+            {navItems.map(({ key, label }) => {
+              const active = tab === key;
           {/* Desktop nav (xl+ so narrow laptops never clip right buttons) */}
           <nav className="hidden h-full items-center gap-5 xl:flex xl:gap-6">
             {navItems.map((item) => {
@@ -305,6 +312,17 @@ export default function App() {
             onGoToAdmin={() => navigateTo('admin')}
           />
         )}
+
+        {tab === 'eval' && (
+          <main className="mx-auto w-full max-w-[1360px] flex-1 px-3.5 py-5 sm:px-6 sm:py-7 lg:px-10 xl:px-12">
+            <EvalDashboardView />
+          </main>
+        )}
+
+        {tab === 'documents' && (
+          <main className="mx-auto w-full max-w-[1360px] flex-1 px-3.5 py-5 sm:px-6 sm:py-7 lg:px-10 xl:px-12">
+            <DocumentsView documents={documents} domains={domains} onRefresh={refreshAll} />
+          </main>
         {tab === 'admin' && (
           <DocumentsView
             documents={documents}

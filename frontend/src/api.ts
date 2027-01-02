@@ -9,6 +9,8 @@ import {
   LegalDomainInfo,
   OfficialCatalogItem,
   SearchMode,
+  SyncRunInfo,
+  SyncStatusResponse,
   SearchResponse,
   TrangThaiHieuLuc,
 } from './types';
@@ -266,6 +268,23 @@ export async function runCompare(
 }
 
 export async function fetchEvalResults(signal?: AbortSignal): Promise<EvalResultsResponse> {
+  return handleJson(await fetchWithTimeout('/api/eval/results', { method: 'GET' }, 15000, signal));
+}
+
+export async function fetchSyncStatus(signal?: AbortSignal): Promise<SyncStatusResponse> {
+  return handleJson(
+    await fetchWithTimeout('/api/documents/sync-status', { method: 'GET' }, 15000, signal)
+  );
+}
+
+export async function triggerOfficialSync(checkPortal = true): Promise<SyncRunInfo> {
+  const qs = checkPortal ? '?check_portal=true' : '?check_portal=false';
+  return handleJson(
+    await fetchWithTimeout(
+      `/api/documents/sync${qs}`,
+      { method: 'POST', headers: buildAdminHeaders() },
+      240000
+    )
   return handleJson(
     await fetchWithTimeout(apiUrl('/api/eval/results'), { method: 'GET' }, 15000, signal)
   );
