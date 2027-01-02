@@ -13,7 +13,14 @@ from app.rag.domains import (
     OFFICIAL_LAW_CATALOG,
     normalize_domain_id,
 )
-from app.schemas import ChunkItem, DocumentCreateMeta, DocumentInfo, LegalDomainInfo, TrangThaiHieuLuc
+from app.schemas import (
+    ChunkItem,
+    DocumentCreateMeta,
+    DocumentInfo,
+    LegalDomainInfo,
+    SyncRunInfo,
+    TrangThaiHieuLuc,
+)
 
 
 class MetadataStore:
@@ -144,6 +151,18 @@ class MetadataStore:
                     vector_blob BLOB NOT NULL,
                     PRIMARY KEY (chunk_id, model_key),
                     FOREIGN KEY (chunk_id) REFERENCES chunks (chunk_id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS sync_logs (
+                    sync_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    trigger TEXT NOT NULL DEFAULT 'manual',
+                    status TEXT NOT NULL DEFAULT 'ok',
+                    checked_at TEXT NOT NULL,
+                    added_count INTEGER NOT NULL DEFAULT 0,
+                    skipped_count INTEGER NOT NULL DEFAULT 0,
+                    failed_count INTEGER NOT NULL DEFAULT 0,
+                    summary TEXT NOT NULL DEFAULT '',
+                    details_json TEXT NOT NULL DEFAULT '{}'
                 );
                 """
             )
@@ -520,3 +539,72 @@ class MetadataStore:
                     """,
                     [(log_id, idx, sq) for idx, sq in enumerate(sub_queries, start=1)],
                 )
+
+    def record_sync_run(
+        self,
+        *,
+        trigger: str,
+        status: str,
+        checked_at: str,
+        added_count: int,
+        skipped_count: int,
+        failed_count: int,
+        summary: str,
+        details_json: str = "{}",
+    ) -> SyncRunInfo:
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO sync_logs (
+                    trigger, status, checked_at, added_count, skipped_count, failed_count, summary, details_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    trigger,
+                    status,
+                    checked_at,
+                    added_count,
+                    skipped_count,
+                    failed_count,
+                    summary,
+                    details_json,
+                ),
+            )
+            sync_id = int(cur.lastrowid or 0)
+        return SyncRunInfo(
+            sync_id=sync_id,
+            trigger=trigger,
+            status=status,
+            checked_at=checked_at,
+            added_count=added_count,
+            skipped_count=skipped_count,
+            failed_count=failed_count,
+            summary=summary,
+            details_json=details_json,
+        )
+
+    def list_sync_runs(self, limit: int = 10) -> list[SyncRunInfo]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT sync_id, trigger, status, checked_at, added_count, skipped_count, failed_count, summary, details_json
+                FROM sync_logs
+                ORDER BY sync_id DESC
+                LIMIT ?
+                """,
+                (max(1, min(limit, 50)),),
+            ).fetchall()
+            return [
+                SyncRunInfo(
+                    sync_id=int(r["sync_id"]),
+                    trigger=str(r["trigger"]),
+                    status=str(r["status"]),
+                    checked_at=str(r["checked_at"]),
+                    added_count=int(r["added_count"]),
+                    skipped_count=int(r["skipped_count"]),
+                    failed_count=int(r["failed_count"]),
+                    summary=str(r["summary"]),
+                    details_json=str(r["details_json"]),
+                )
+                for r in rows
+            ]

@@ -198,3 +198,24 @@ class EvalResultsResponse(BaseModel):
     num_questions: int
     updated_at: str
     results: dict[str, EvalMetricSet]
+
+
+class SyncRunInfo(BaseModel):
+    sync_id: int
+    trigger: str
+    status: str
+    checked_at: str
+    added_count: int
+    skipped_count: int
+    failed_count: int
+    summary: str
+    details_json: str = "{}"
+
+
+class SyncStatusResponse(BaseModel):
+    enabled: bool
+    interval_hours: float
+    max_new_docs: int
+    running: bool
+    last_run: SyncRunInfo | None = None
+    recent_runs: list[SyncRunInfo] = Field(default_factory=list)

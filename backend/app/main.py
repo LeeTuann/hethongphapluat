@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -7,6 +8,7 @@ from app.api import routes_chat, routes_documents, routes_eval, routes_health
 from app.config import settings
 from app.db.store import MetadataStore
 from app.rag.pipeline import LegalRAGPipeline
+from app.rag.sync_service import run_periodic_sync_loop
 
 
 def create_app() -> FastAPI:
@@ -16,7 +18,24 @@ def create_app() -> FastAPI:
         pipeline = LegalRAGPipeline(settings=settings, store=store)
         app.state.store = store
         app.state.pipeline = pipeline
-        yield
+        sync_task: asyncio.Task | None = None
+        if settings.auto_sync_enabled:
+            sync_task = asyncio.create_task(
+                run_periodic_sync_loop(
+                    pipeline,
+                    interval_hours=settings.auto_sync_interval_hours,
+                    max_new_docs=settings.auto_sync_max_new_docs,
+                )
+            )
+        try:
+            yield
+        finally:
+            if sync_task is not None:
+                sync_task.cancel()
+                try:
+                    await sync_task
+                except asyncio.CancelledError:
+                    pass
 
     app = FastAPI(
         title="VN Legal Hybrid RAG API",

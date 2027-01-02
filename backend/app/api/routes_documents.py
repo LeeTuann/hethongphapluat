@@ -6,6 +6,7 @@ import httpx
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 
 from app.rag.domains import OFFICIAL_LAW_CATALOG, normalize_domain_id
+from app.rag.sync_service import is_sync_running, sync_official_corpus
 from app.schemas import (
     ChunkItem,
     DocumentCreateMeta,
@@ -14,6 +15,8 @@ from app.schemas import (
     DocumentStatusUpdate,
     LegalDomainInfo,
     OfficialCatalogItem,
+    SyncRunInfo,
+    SyncStatusResponse,
     TrangThaiHieuLuc,
 )
 
@@ -105,6 +108,42 @@ async def seed_official_corpus(request: Request) -> list[DocumentInfo]:
         return await asyncio.to_thread(request.app.state.pipeline.seed_official_corpus)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/sync-status", response_model=SyncStatusResponse)
+def get_sync_status(request: Request) -> SyncStatusResponse:
+    settings = request.app.state.pipeline.settings
+    runs = request.app.state.store.list_sync_runs(limit=5)
+    return SyncStatusResponse(
+        enabled=bool(settings.auto_sync_enabled),
+        interval_hours=float(settings.auto_sync_interval_hours),
+        max_new_docs=int(settings.auto_sync_max_new_docs),
+        running=is_sync_running(),
+        last_run=runs[0] if runs else None,
+        recent_runs=runs,
+    )
+
+
+@router.post(
+    "/sync",
+    response_model=SyncRunInfo,
+    dependencies=[Depends(verify_admin_key)],
+)
+async def trigger_official_sync(
+    request: Request,
+    check_portal: bool = Query(default=True),
+) -> SyncRunInfo:
+    pipeline = request.app.state.pipeline
+    try:
+        return await asyncio.to_thread(
+            sync_official_corpus,
+            pipeline,
+            trigger="manual",
+            check_portal=check_portal,
+            max_new_docs=int(pipeline.settings.auto_sync_max_new_docs),
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post(
